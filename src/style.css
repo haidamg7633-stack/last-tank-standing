@@ -1659,22 +1659,8 @@ canvas {
 }
 
 /* ============================================================================
-   GARAGE SHOWROOM SCREEN (Pause Lighting & 5s Flicker VFX + Identity & Paint)
+   GARAGE SHOWROOM SCREEN (3D Industrial Maintenance Hangar + Identity & Paint)
    ============================================================================ */
-/* Unlit Industrial Garage Backdrop mounted strictly BEHIND the transparent WebGL <canvas> (z-index: 0) */
-.garage-backdrop-layer {
-  position: fixed;
-  inset: 0;
-  width: 100vw;
-  height: 100vh;
-  z-index: 0;
-  pointer-events: none;
-  background-color: #131519;
-  background-size: cover;
-  background-position: center center;
-  background-repeat: no-repeat;
-}
-
 .garage-ui-root {
   --garage-spot-x: 32%;
   --garage-spot-y: 55%;
@@ -5471,17 +5457,22 @@ canvas {
   overflow: hidden;
 }
 
-/* Deep tactical showroom edge vignette centered on the left turntable */
+/* Dual-layer radial fade centered strictly on the 3D tank:
+   clear diorama window over tank/map ground/headlights/VFX, smoothly dissolving into exact Pause #070a0f
+   across the right upgrades panel, action buttons, and outer frame with zero hard seam */
 .pause-vignette {
   position: absolute;
   inset: 0;
   pointer-events: none;
   z-index: 1;
   background: radial-gradient(
-    ellipse 62% 72% at var(--pause-spot-x) var(--pause-spot-y),
-    rgba(11, 14, 18, 0) 24%,
-    rgba(7, 10, 14, 0.4) 68%,
-    rgba(5, 7, 9, 0.84) 100%
+    ellipse 46% 56% at var(--pause-spot-x) var(--pause-spot-y),
+    rgba(7, 10, 15, 0) 0%,
+    rgba(7, 10, 15, 0) 34%,
+    rgba(7, 10, 15, 0.36) 54%,
+    rgba(7, 10, 15, 0.78) 72%,
+    rgba(7, 10, 15, 0.96) 86%,
+    rgba(7, 10, 15, 1) 100%
   );
 }
 
@@ -8214,6 +8205,37 @@ canvas {
   z-index: 1;
 }
 
+.map-thumb-diorama-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  z-index: 1;
+  opacity: 0;
+  filter: brightness(0.9);
+  transition: opacity 260ms ease, filter 220ms ease;
+}
+
+.map-thumb-diorama-canvas.is-ready {
+  opacity: 1;
+}
+
+.map-card-wrap.is-selected .map-thumb-diorama-canvas {
+  filter: brightness(1.06);
+}
+
+/* Subtle 4-corner vignette embedding the 3D photographic preview neatly inside the steel card bezel */
+.map-thumb-vignette {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  box-shadow:
+    inset 0 0 26px 4px rgba(4, 7, 12, 0.72),
+    inset 0 2px 10px rgba(0, 0, 0, 0.58);
+}
+
 /* Progress Row (`MÀN ĐÃ QUA` | `0 / 3`) */
 .map-card-progress {
   display: flex;
@@ -8627,6 +8649,15 @@ canvas {
   height: 100%;
   z-index: 2;
   pointer-events: none;
+}
+
+.tank-tread-route-segment {
+  transition: opacity 220ms ease;
+}
+
+.tank-tread-route-segment.is-selected .tank-tread-fill,
+.tank-tread-route-segment.is-active .tank-tread-fill {
+  filter: drop-shadow(0 0 4px rgba(124, 192, 255, 0.28));
 }
 
 .stage-nodes-layer {
@@ -10689,20 +10720,23 @@ canvas {
   display: none;
 }
 
-/* Carves a soft-feathered stadium/oval aperture revealing the right-bottom 3D turntable
-   while guaranteeing 100% pure #000000 everywhere outside the spotlight pool */
+/* Symmetrical radial black fade surrounding the Garage turntable & overhead spotlight cone:
+   keeps tank and turntable rings crisp while feathering smoothly to pure #000000 before the right screen edge
+   so the black margin on the right balances cleanly with the left side */
 .mm-showcase-aperture {
   position: absolute;
-  left: 44%;
-  top: 27%;
-  width: 50%;
-  height: 60%;
-  border-radius: 999px;
+  inset: 0;
   pointer-events: none;
-  z-index: 1;
-  box-shadow:
-    inset 0 0 32px 16px #000000,
-    0 0 0 120vmax #000000;
+  z-index: 2;
+  background: radial-gradient(
+    ellipse 31% 52% at var(--mm-spot-x, 66.5%) 55%,
+    rgba(0, 0, 0, 0) 0%,
+    rgba(0, 0, 0, 0) 52%,
+    rgba(0, 0, 0, 0.34) 70%,
+    rgba(0, 0, 0, 0.78) 85%,
+    rgba(0, 0, 0, 0.97) 95%,
+    rgba(0, 0, 0, 1) 100%
+  );
 }
 
 /* Overhead Volumetric Spotlight Cone matching Pause screen & synced to 5s/2s cycle */
@@ -10710,7 +10744,7 @@ canvas {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  z-index: 2;
+  z-index: 1;
   overflow: hidden;
 }
 
@@ -13601,4 +13635,14 @@ canvas {
   .st-overlay .st-cir-list {
     grid-template-columns: 1fr;
   }
+}
+
+/* Global Startup Boot Preloading Screen (`BootLoadingUI`) */
+.boot-lds-overlay {
+  z-index: 10300;
+  transition: opacity 260ms ease;
+}
+
+.boot-lds-overlay .lds-status {
+  font-family: 'Chakra Petch', var(--font-ui);
 }

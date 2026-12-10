@@ -8,6 +8,7 @@ import {
   type TrackDustBiomeKey,
   type TrackRimDustBiomeConfig,
 } from '../config/gameConfig';
+import { AssetManager, markCachedTexture } from '../core/AssetManager';
 
 export interface TrackDustUpdateInput {
   /** 4 world-space rear/flank emitter positions from PlayerVisual Box3: [side-1 mid, side-1 rear, side+1 mid, side+1 rear] */
@@ -370,9 +371,23 @@ function buildGritShardsAtlasTexture(): THREE.CanvasTexture {
   return texture;
 }
 
+export function buildCachedDustPlumeAtlasTexture(): THREE.CanvasTexture {
+  return AssetManager.getInstance().getOrCreateProceduralTexture(
+    'dust:plume-atlas',
+    () => buildStylizedDustAtlasTexture()
+  );
+}
+
+export function buildCachedGritShardsAtlasTexture(): THREE.CanvasTexture {
+  return AssetManager.getInstance().getOrCreateProceduralTexture(
+    'dust:grit-atlas',
+    () => buildGritShardsAtlasTexture()
+  );
+}
+
 export function acquireSharedOrganicDustTexture(): THREE.CanvasTexture {
   if (!cachedDustPlumeTexture) {
-    cachedDustPlumeTexture = buildStylizedDustAtlasTexture();
+    cachedDustPlumeTexture = markCachedTexture(buildCachedDustPlumeAtlasTexture());
   }
   dustAtlasRefCount += 1;
   return cachedDustPlumeTexture;
@@ -380,10 +395,7 @@ export function acquireSharedOrganicDustTexture(): THREE.CanvasTexture {
 
 export function releaseSharedOrganicDustTexture(): void {
   dustAtlasRefCount = Math.max(0, dustAtlasRefCount - 1);
-  if (dustAtlasRefCount === 0) {
-    cachedDustPlumeTexture?.dispose();
-    cachedDustPlumeTexture = null;
-  }
+  // Shared procedural atlas lives in global AssetManager cache (`isCachedAsset = true`) — never disposed mid-session
 }
 
 function acquireCachedTextures(): {
@@ -392,7 +404,7 @@ function acquireCachedTextures(): {
 } {
   const dustAtlas = acquireSharedOrganicDustTexture();
   if (!cachedGritAtlasTexture) {
-    cachedGritAtlasTexture = buildGritShardsAtlasTexture();
+    cachedGritAtlasTexture = markCachedTexture(buildCachedGritShardsAtlasTexture());
   }
   gritAtlasRefCount += 1;
   return {
@@ -404,10 +416,6 @@ function acquireCachedTextures(): {
 function releaseCachedTextures(): void {
   releaseSharedOrganicDustTexture();
   gritAtlasRefCount = Math.max(0, gritAtlasRefCount - 1);
-  if (gritAtlasRefCount === 0) {
-    cachedGritAtlasTexture?.dispose();
-    cachedGritAtlasTexture = null;
-  }
 }
 
 function parseColorList(hexStrings: readonly string[]): THREE.Color[] {

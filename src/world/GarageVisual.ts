@@ -1,23 +1,28 @@
 import * as THREE from 'three';
-import { GAME_CONFIG } from '../config/gameConfig';
+import { GAME_CONFIG, GARAGE_ENV_CONFIG } from '../config/gameConfig';
+import { safeDisposeResource } from '../core/AssetManager';
 import type { TankColorId } from '../core/SettingsManager';
 import type { AssetLoader } from '../utils/AssetLoader';
 import { TankModelController } from '../utils/TankModelController';
+import { GarageEnvironmentVisual } from './GarageEnvironmentVisual';
 import type { TurntableScreenAnchor } from './PauseVisual';
 
 /**
- * Isolated 3D Hangar / Showroom showcase for customizing the player tank in Garage:
- * - Reuses the exact Pause Showroom lighting & 5.0-second double-flicker SpotLight VFX
- *   synchronized frame-for-frame with the 2D volumetric spotlight cone in `GarageUI`.
- * - Renders into an optical-axis-centered left-shifted WebGL viewport so the turntable
- *   sits cleanly left-of-center with zero perspective tilt while right panels stay clear.
- * - Supports smooth 360-degree horizontal drag rotation with glide inertia and clamped
- *   mouse-wheel zoom (`minZoomDistance` .. `maxZoomDistance` from `GAME_CONFIG.garage`).
+ * Isolated 3D Industrial Maintenance Hangar (`BAY 07 // ASTERION`) showcase for customizing
+ * the player tank in Garage:
+ * - Renders full-screen using an optical-axis off-axis frustum (`camera.setViewOffset`) so
+ *   the turntable stays dead-level left of center (~32% X, clear of right UI panels) while
+ *   the 3D industrial workshop extends seamlessly across 100% of the viewport.
+ * - Combines synchronized 5.0-second overhead spotlight double-flicker, 3-point separation
+ *   lighting, procedural low-poly hangar environment (`GarageEnvironmentVisual`), smooth 360°
+ *   turntable drag + clamped vertical elevation orbit (strictly on active left-drag), and
+ *   clamped scroll zoom. Camera remains rock-solid stationary on free mouse movement.
  */
 export class GarageVisual {
   public readonly scene: THREE.Scene;
   public readonly camera: THREE.PerspectiveCamera;
 
+  private readonly environmentVisual: GarageEnvironmentVisual;
   private readonly turntableGroup = new THREE.Group();
   private readonly modelSlot = new THREE.Group();
   private readonly tankController: TankModelController;
@@ -27,7 +32,6 @@ export class GarageVisual {
   private overheadSpotLight!: THREE.SpotLight;
   private hemiLight!: THREE.HemisphereLight;
   private fillLight!: THREE.DirectionalLight;
-  private rimLight!: THREE.DirectionalLight;
   private pedestalRimMat!: THREE.MeshBasicMaterial;
   private pedestalInnerRimMat!: THREE.MeshBasicMaterial;
 
@@ -37,9 +41,13 @@ export class GarageVisual {
 
   private isDragging = false;
   private lastPointerX = 0;
+  private lastPointerY = 0;
   private currentYaw: number = GAME_CONFIG.garage.initialYawRad;
   private targetYaw: number = GAME_CONFIG.garage.initialYawRad;
   private angularVelocity = 0;
+
+  private currentElevationDeg: number = GAME_CONFIG.garage.cameraElevationDeg;
+  private targetElevationDeg: number = GAME_CONFIG.garage.cameraElevationDeg;
 
   private defaultFitDistance: number = GAME_CONFIG.garage.cameraDistance;
   private currentZoomDistance: number = GAME_CONFIG.garage.cameraDistance;
@@ -50,8 +58,6 @@ export class GarageVisual {
 
   private fullWidth = 1280;
   private fullHeight = 720;
-  private viewportWidth = 820;
-  private viewportHeight = 720;
 
   private readonly projVec = new THREE.Vector3();
   private readonly anchorCamera = new THREE.PerspectiveCamera();
@@ -72,24 +78,33 @@ export class GarageVisual {
   ) {
     const cfg = GAME_CONFIG.garage;
 
-    // 1. Transparent 3D showroom scene so the custom unlit Garage hangar backdrop shines cleanly behind the tank
+    // 1. Deep industrial hangar scene with exponential depth fog separating dark background from tank
     this.scene = new THREE.Scene();
-    this.scene.background = null;
+    this.scene.background = new THREE.Color(GARAGE_ENV_CONFIG.fogColor);
+    this.scene.fog = new THREE.FogExp2(
+      GARAGE_ENV_CONFIG.fogColor,
+      GARAGE_ENV_CONFIG.fogDensity
+    );
     if (environmentTexture) {
       this.scene.environment = environmentTexture;
     }
 
-    // 2. Optical-axis-centered PerspectiveCamera rendered into a left-shifted WebGL viewport
-    this.camera = new THREE.PerspectiveCamera(cfg.cameraFov, 1, 0.2, 100);
+    // 2. Full-screen off-axis PerspectiveCamera centered optically on the left turntable axis
+    this.camera = new THREE.PerspectiveCamera(cfg.cameraFov, 1, 0.2, 90);
     this.syncViewportSize(width, height);
 
-    // 3. Synchronized Overhead SpotLight + subtle studio fill/rim (Pause lighting system)
+    // 3. Synchronized Overhead Key SpotLight + soft fill/hemi (paired with 3-point rim lights in environment)
     this.buildShowroomLights();
 
-    // 4. Circular dark slate turntable with dual luminous blue inset rings (top at y = 0)
+    // 4. 3D Industrial Maintenance Hangar Environment (`garageEnvGroup`, hidden until Garage active)
+    this.environmentVisual = new GarageEnvironmentVisual();
+    this.environmentVisual.setVisible(false);
+    this.scene.add(this.environmentVisual.garageEnvGroup);
+
+    // 5. Circular dark slate turntable with dual luminous blue inset rings (top flush at y = 0)
     this.buildTurntableStage();
 
-    // 5. Player tank model centered strictly on optical axis (0, 0, 0)
+    // 6. Player tank model centered strictly on optical axis (0, 0, 0)
     this.turntableGroup.position.set(0, 0, 0);
     this.turntableGroup.rotation.set(0, this.currentYaw, 0);
     this.modelSlot.position.set(0, 0, 0);
@@ -117,18 +132,18 @@ export class GarageVisual {
     const cfg = GAME_CONFIG.garage;
     this.fullWidth = Math.max(1, Math.round(width));
     this.fullHeight = Math.max(1, Math.round(height));
-    this.viewportWidth = Math.max(
-      1,
-      Math.round(this.fullWidth * cfg.viewportWidthRatio)
-    );
-    this.viewportHeight = this.fullHeight;
 
-    const vpAspect = Math.max(
+    const fullAspect = Math.max(0.5, this.fullWidth / Math.max(1, this.fullHeight));
+    const centerXNorm = cfg.viewportWidthRatio * 0.5;
+    const leftShowcaseWidth = Math.max(1, this.fullWidth * cfg.viewportWidthRatio);
+    const leftShowcaseAspect = Math.max(
       0.4,
-      this.viewportWidth / Math.max(1, this.viewportHeight)
+      leftShowcaseWidth / Math.max(1, this.fullHeight)
     );
+
     const halfFovTan = Math.tan(THREE.MathUtils.degToRad(cfg.cameraFov * 0.5));
-    const minHalfWidthWorld = (cfg.pedestalRadius + cfg.pedestalFitMargin) / vpAspect;
+    const minHalfWidthWorld =
+      (cfg.pedestalRadius + cfg.pedestalFitMargin) / leftShowcaseAspect;
     const minDistForWidth = minHalfWidthWorld / halfFovTan;
     this.defaultFitDistance = Math.max(cfg.cameraDistance, minDistForWidth);
 
@@ -142,15 +157,33 @@ export class GarageVisual {
       Math.min(maxZoom, this.currentZoomDistance)
     );
 
-    this.camera.aspect = vpAspect;
-    this.applyCameraDistance(this.currentZoomDistance);
+    this.camera.aspect = fullAspect;
+    const viewOffsetX = (0.5 - centerXNorm) * this.fullWidth;
+    this.camera.setViewOffset(
+      this.fullWidth,
+      this.fullHeight,
+      viewOffsetX,
+      0,
+      this.fullWidth,
+      this.fullHeight
+    );
+    this.applyCameraTransform();
   }
 
-  private applyCameraDistance(distance: number): void {
+  private applyCameraTransform(): void {
     const cfg = GAME_CONFIG.garage;
-    const elevRad = THREE.MathUtils.degToRad(cfg.cameraElevationDeg);
-    const camY = cfg.lookAtY + Math.sin(elevRad) * distance;
-    const camZ = Math.cos(elevRad) * distance;
+    const motion = GARAGE_ENV_CONFIG.cameraMotion;
+    const clampedElev = Math.max(
+      motion.minElevationDeg,
+      Math.min(motion.maxElevationDeg, this.currentElevationDeg)
+    );
+    const elevRad = THREE.MathUtils.degToRad(clampedElev);
+
+    const camY = Math.max(
+      1.25,
+      cfg.lookAtY + Math.sin(elevRad) * this.currentZoomDistance
+    );
+    const camZ = Math.cos(elevRad) * this.currentZoomDistance;
 
     this.camera.up.set(0, 1, 0);
     this.camera.position.set(0, camY, camZ);
@@ -160,9 +193,8 @@ export class GarageVisual {
   }
 
   /**
-   * Renders the Garage 3D Showroom inside a left-shifted viewport so the turntable sits
-   * dead-level left of center with zero perspective tilt, then restores full-screen
-   * viewport, scissor state, and clear color.
+   * Renders the full-screen 3D Industrial Maintenance Hangar with the turntable optically
+   * centered left of center via `setViewOffset`, then restores renderer state cleanly.
    */
   public render(renderer: THREE.WebGLRenderer): void {
     renderer.getSize(this.tmpRendererSize);
@@ -176,41 +208,38 @@ export class GarageVisual {
     renderer.getClearColor(this.tmpPrevClearColor);
     const prevClearAlpha = renderer.getClearAlpha();
 
-    // Step 1: Clear entire full-screen canvas to transparent alpha so Garage backdrop image shows behind 3D tank
     renderer.setScissorTest(false);
     renderer.setViewport(0, 0, fullWidth, fullHeight);
-    renderer.setClearColor(0x000000, 0);
+    renderer.setClearColor(GARAGE_ENV_CONFIG.fogColor, 1);
     renderer.clear(true, true, true);
-
-    // Step 2: Render 3D scene centered strictly inside the left viewport
-    renderer.setScissorTest(true);
-    renderer.setScissor(0, 0, this.viewportWidth, fullHeight);
-    renderer.setViewport(0, 0, this.viewportWidth, fullHeight);
     renderer.render(this.scene, this.camera);
 
-    // Step 3 (Mandatory): Always restore full-screen viewport, scissor, and clear color
-    renderer.setScissorTest(false);
-    renderer.setViewport(0, 0, fullWidth, fullHeight);
     renderer.setClearColor(this.tmpPrevClearColor, prevClearAlpha);
   }
 
   /**
    * Projects the 3D turntable center & front lower rim at the default framing distance
    * so the spotlight cone, tilted nameplate, and drag/zoom hint stay cleanly aligned
-   * beneath the turntable even while zooming the tank in and out.
+   * beneath the turntable even while zooming or parallaxing.
    */
   public getTurntableScreenAnchor(): TurntableScreenAnchor {
     const cfg = GAME_CONFIG.garage;
     const clamp = cfg.anchorClamp;
-    const vpAspect = Math.max(
-      0.4,
-      this.viewportWidth / Math.max(1, this.viewportHeight)
-    );
+    const fullAspect = Math.max(0.5, this.fullWidth / Math.max(1, this.fullHeight));
+    const centerXNormTarget = cfg.viewportWidthRatio * 0.5;
 
     this.anchorCamera.fov = cfg.cameraFov;
-    this.anchorCamera.aspect = vpAspect;
+    this.anchorCamera.aspect = fullAspect;
     this.anchorCamera.near = 0.2;
-    this.anchorCamera.far = 100;
+    this.anchorCamera.far = 90;
+    this.anchorCamera.setViewOffset(
+      this.fullWidth,
+      this.fullHeight,
+      (0.5 - centerXNormTarget) * this.fullWidth,
+      0,
+      this.fullWidth,
+      this.fullHeight
+    );
 
     const elevRad = THREE.MathUtils.degToRad(cfg.cameraElevationDeg);
     const camY = cfg.lookAtY + Math.sin(elevRad) * this.defaultFitDistance;
@@ -222,8 +251,7 @@ export class GarageVisual {
     this.anchorCamera.updateProjectionMatrix();
 
     this.projVec.set(0, 0, 0).project(this.anchorCamera);
-    const subXNorm = (this.projVec.x + 1) * 0.5;
-    const centerXNorm = (subXNorm * this.viewportWidth) / Math.max(1, this.fullWidth);
+    const centerXNorm = (this.projVec.x + 1) * 0.5;
     const centerYNorm = (1 - this.projVec.y) * 0.5;
 
     this.projVec
@@ -242,8 +270,8 @@ export class GarageVisual {
   }
 
   /**
-   * Enables or disables Garage drag rotation, mouse-wheel zoom, and spotlight flicker.
-   * Detaches all listeners cleanly when deactivated.
+   * Enables or disables Garage drag rotation, clamped orbit/zoom, parallax, hangar environment
+   * visibility, and spotlight flicker. Detaches all listeners cleanly when deactivated.
    */
   public setActive(
     active: boolean,
@@ -256,6 +284,7 @@ export class GarageVisual {
       this.isDragging = false;
       this.angularVelocity = 0;
       this.onFlickerCallback = null;
+      this.environmentVisual.setVisible(false);
       return;
     }
 
@@ -263,17 +292,21 @@ export class GarageVisual {
     this.active = true;
     this.dragSurfaceEl = dragSurfaceEl;
     this.onFlickerCallback = onFlickerUpdate;
+    this.environmentVisual.setVisible(true);
 
-    // Reset yaw, zoom distance, and 5s double-flicker spotlight cycle cleanly
+    // Reset yaw, elevation, zoom, and 5s double-flicker spotlight cycle cleanly
     this.currentYaw = GAME_CONFIG.garage.initialYawRad;
     this.targetYaw = this.currentYaw;
     this.angularVelocity = 0;
     this.turntableGroup.rotation.set(0, this.currentYaw, 0);
     this.isDragging = false;
 
+    this.currentElevationDeg = GAME_CONFIG.garage.cameraElevationDeg;
+    this.targetElevationDeg = this.currentElevationDeg;
+
     this.currentZoomDistance = this.defaultFitDistance;
     this.targetZoomDistance = this.defaultFitDistance;
-    this.applyCameraDistance(this.currentZoomDistance);
+    this.applyCameraTransform();
 
     this.flickerClock = 0;
     this.lastFlickerFactor = 1;
@@ -312,6 +345,7 @@ export class GarageVisual {
     }
     this.isDragging = true;
     this.lastPointerX = event.clientX;
+    this.lastPointerY = event.clientY;
     this.angularVelocity = 0;
     if (this.dragSurfaceEl) {
       this.dragSurfaceEl.style.cursor = 'grabbing';
@@ -322,12 +356,25 @@ export class GarageVisual {
     if (!this.active || !this.isDragging) {
       return;
     }
+
+    const motion = GARAGE_ENV_CONFIG.cameraMotion;
     const deltaX = event.clientX - this.lastPointerX;
+    const deltaY = event.clientY - this.lastPointerY;
     this.lastPointerX = event.clientX;
+    this.lastPointerY = event.clientY;
 
     const deltaAngle = deltaX * GAME_CONFIG.garage.dragSensitivity;
     this.targetYaw += deltaAngle;
     this.angularVelocity = deltaAngle * 48;
+
+    // Clamped vertical pitch orbit strictly while left-dragging (never moves on free hover)
+    this.targetElevationDeg = Math.max(
+      motion.minElevationDeg,
+      Math.min(
+        motion.maxElevationDeg,
+        this.targetElevationDeg + deltaY * motion.pitchDragSensitivity
+      )
+    );
   }
 
   private handlePointerUp(): void {
@@ -365,32 +412,39 @@ export class GarageVisual {
     }
 
     const cfg = GAME_CONFIG.garage;
+    const motion = GARAGE_ENV_CONFIG.cameraMotion;
+    const clampedDt = Math.min(0.05, Math.max(0, dt));
 
     // 1. Smooth 360-degree turntable drag + glide inertia
     if (!this.isDragging && Math.abs(this.angularVelocity) > 0.001) {
-      this.targetYaw += this.angularVelocity * dt;
-      this.angularVelocity *= Math.exp(-cfg.inertiaDamping * dt);
+      this.targetYaw += this.angularVelocity * clampedDt;
+      this.angularVelocity *= Math.exp(-cfg.inertiaDamping * clampedDt);
     } else if (!this.isDragging) {
       this.angularVelocity = 0;
     }
 
-    const rotAlpha = 1 - Math.exp(-cfg.rotationFollowSpeed * dt);
+    const rotAlpha = 1 - Math.exp(-cfg.rotationFollowSpeed * clampedDt);
     this.currentYaw += (this.targetYaw - this.currentYaw) * rotAlpha;
     this.turntableGroup.rotation.set(0, this.currentYaw, 0);
 
-    // 2. Smooth mouse-wheel zoom interpolation
-    if (Math.abs(this.targetZoomDistance - this.currentZoomDistance) > 0.001) {
-      const zoomAlpha = 1 - Math.exp(-cfg.zoomFollowSpeed * dt);
-      this.currentZoomDistance +=
-        (this.targetZoomDistance - this.currentZoomDistance) * zoomAlpha;
-      this.applyCameraDistance(this.currentZoomDistance);
+    // 2. Smooth zoom & clamped elevation orbit interpolation (camera stays stationary when idle)
+    const zoomDelta = this.targetZoomDistance - this.currentZoomDistance;
+    const elevDelta = this.targetElevationDeg - this.currentElevationDeg;
+    if (Math.abs(zoomDelta) > 0.0008 || Math.abs(elevDelta) > 0.0008) {
+      const zoomAlpha = 1 - Math.exp(-cfg.zoomFollowSpeed * clampedDt);
+      this.currentZoomDistance += zoomDelta * zoomAlpha;
+
+      const elevAlpha = 1 - Math.exp(-motion.elevationFollowSpeed * clampedDt);
+      this.currentElevationDeg += elevDelta * elevAlpha;
+
+      this.applyCameraTransform();
     }
 
-    // 3. 5.0-second cycle Double-Flicker synchronized with Pause Showroom VFX
+    // 3. 5.0-second cycle Double-Flicker synchronized with Pause Showroom VFX & 3D shafts
     const fl = cfg.spotlightFlicker;
     const totalCycle =
       fl.steadyDurationSec + fl.firstDipSec + fl.midRecoverSec + fl.secondDipSec;
-    this.flickerClock = (this.flickerClock + dt) % totalCycle;
+    this.flickerClock = (this.flickerClock + clampedDt) % totalCycle;
 
     let factor = 1.0;
     if (this.flickerClock >= fl.steadyDurationSec) {
@@ -409,16 +463,19 @@ export class GarageVisual {
       this.applySpotlightIntensity(factor);
       this.onFlickerCallback?.(factor);
     }
+
+    // 4. Animate industrial hangar exhaust fans, dust motes, LEDs & volumetric shafts
+    this.environmentVisual.update(clampedDt);
   }
 
   private applySpotlightIntensity(factor: number): void {
     const cfg = GAME_CONFIG.garage;
     this.overheadSpotLight.intensity = cfg.spotLightIntensity * factor;
-    this.rimLight.intensity = cfg.rimLightIntensity * (0.3 + 0.7 * factor);
     this.fillLight.intensity = cfg.fillLightIntensity * (0.45 + 0.55 * factor);
     this.hemiLight.intensity = cfg.ambientIntensity * (0.55 + 0.45 * factor);
     this.pedestalRimMat.opacity = 0.45 + 0.45 * factor;
     this.pedestalInnerRimMat.opacity = 0.2 + 0.25 * factor;
+    this.environmentVisual.setSpotlightFlicker(factor);
   }
 
   private buildShowroomLights(): void {
@@ -431,7 +488,7 @@ export class GarageVisual {
     );
     this.scene.add(this.hemiLight);
 
-    // Primary overhead hangar SpotLight casting crisp soft shadows onto the turntable
+    // Primary overhead hangar Key SpotLight casting crisp soft shadows onto tank & turntable
     this.overheadSpotLight = new THREE.SpotLight(
       cfg.spotLightColor,
       cfg.spotLightIntensity,
@@ -450,38 +507,18 @@ export class GarageVisual {
     this.overheadSpotLight.shadow.mapSize.set(cfg.shadowMapSize, cfg.shadowMapSize);
     this.overheadSpotLight.shadow.bias = -0.0004;
     this.overheadSpotLight.shadow.camera.near = 2;
-    this.overheadSpotLight.shadow.camera.far = 22;
+    this.overheadSpotLight.shadow.camera.far = 24;
     this.scene.add(this.overheadSpotLight);
     this.scene.add(this.overheadSpotLight.target);
 
-    // Subtle cool front-left fill so dark paint colors remain readable
+    // Subtle cool front-left fill so dark hull paint remains crisply legible
     this.fillLight = new THREE.DirectionalLight(0x93c5fd, cfg.fillLightIntensity);
-    this.fillLight.position.set(-5.5, 4.2, 4.5);
+    this.fillLight.position.set(-4.8, 3.8, 6.2);
     this.scene.add(this.fillLight);
-
-    // Cool blue-white rim light sculpting turret & barrel contours
-    this.rimLight = new THREE.DirectionalLight(0x60a5fa, cfg.rimLightIntensity);
-    this.rimLight.position.set(-2.2, 5.2, -7.2);
-    this.scene.add(this.rimLight);
   }
 
   private buildTurntableStage(): void {
     const cfg = GAME_CONFIG.garage;
-
-    // Shadow-only floor plane so outside the turntable the scene matches `backgroundColor` seamlessly
-    const floorGeo = new THREE.PlaneGeometry(cfg.floorSize, cfg.floorSize);
-    floorGeo.rotateX(-Math.PI / 2);
-    const floorMat = new THREE.ShadowMaterial({
-      color: 0x000000,
-      opacity: cfg.floorShadowOpacity,
-    });
-    this.disposableGeos.push(floorGeo);
-    this.disposableMats.push(floorMat);
-
-    const floorMesh = new THREE.Mesh(floorGeo, floorMat);
-    floorMesh.position.y = -cfg.pedestalHeight;
-    floorMesh.receiveShadow = true;
-    this.scene.add(floorMesh);
 
     // Outer dark stepped bezel under main turntable disc
     const outerGeo = new THREE.CylinderGeometry(
@@ -616,15 +653,28 @@ export class GarageVisual {
 
   public handleResize(width: number, height: number): void {
     this.syncViewportSize(width, height);
+    this.environmentVisual.handleResize();
+  }
+
+  public async warmupShaders(renderer: THREE.WebGLRenderer): Promise<void> {
+    const prevVisible = this.environmentVisual.garageEnvGroup.visible;
+    this.environmentVisual.setVisible(true);
+    if (typeof renderer.compileAsync === 'function') {
+      await renderer.compileAsync(this.scene, this.camera);
+    } else {
+      renderer.compile(this.scene, this.camera);
+    }
+    this.environmentVisual.setVisible(prevVisible);
   }
 
   public dispose(): void {
     this.setActive(false);
+    this.environmentVisual.dispose();
     for (const geo of this.disposableGeos) {
-      geo.dispose();
+      safeDisposeResource(geo);
     }
     for (const mat of this.disposableMats) {
-      mat.dispose();
+      safeDisposeResource(mat);
     }
   }
 }

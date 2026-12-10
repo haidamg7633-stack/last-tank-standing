@@ -1,15 +1,16 @@
 import {
-  MAP_THUMBNAILS_MANIFEST,
   UI_ASSETS_MANIFEST,
   type MapId,
 } from '../config/assetsManifest';
 import {
   GAME_CONFIG,
+  TANK_TREAD_ROUTE_CONFIG,
   type MapDefinition,
   type TankColorId,
 } from '../config/gameConfig';
 import { getMatchModifiers } from '../logic/MatchModifiers';
 import { renderTacticalButtonHTML } from './TacticalButton';
+import { buildCurvedTankTreadSegmentSvg } from './TankTreadRouteSvg';
 
 export interface MapSelectUICallbacks {
   onSelectMap: (mapId: MapId) => void;
@@ -35,10 +36,12 @@ export class MapSelectUI {
   private readonly cardsStageEl: HTMLElement;
   private readonly bottomBarEl: HTMLElement;
   private readonly cardWraps = new Map<MapId, HTMLDivElement>();
+  private readonly dioramaCanvases = new Map<MapId, HTMLCanvasElement>();
   private readonly progressCountEls = new Map<MapId, HTMLSpanElement>();
   private readonly synergyBadgeEls = new Map<MapId, HTMLSpanElement>();
   private readonly synergyHintEls = new Map<MapId, HTMLParagraphElement>();
   private readonly synergyBoxEls = new Map<MapId, HTMLDivElement>();
+  private readonly routeSegmentEls: SVGGElement[] = [];
   private readonly callbacks: MapSelectUICallbacks;
 
   private selectedMapId: MapId;
@@ -59,6 +62,41 @@ export class MapSelectUI {
     this.onKeyDownBound = this.handleKeyDown.bind(this);
 
     const cfg = GAME_CONFIG.mapSelect;
+    const treadCfg = TANK_TREAD_ROUTE_CONFIG.mapSelect;
+
+    // Build crisp twin-band SVG military tank tread routes linking Map 01 -> Map 02 -> Map 03
+    const seg0 = buildCurvedTankTreadSegmentSvg(
+      { x: 275, y: 245 },
+      { x: 455, y: 312 },
+      { x: 630, y: 288 },
+      {
+        id: 'map-seg-0',
+        className: 'is-active',
+        trackSeparation: treadCfg.trackSeparationPx,
+        treadWidth: treadCfg.treadWidthPx,
+        treadPitch: treadCfg.treadPitchPx,
+        endFadeRatio: treadCfg.endFadeRatio,
+        fillColor: treadCfg.activeColor,
+        shadowColor: treadCfg.shadowColor,
+        opacity: treadCfg.activeOpacity,
+      }
+    );
+    const seg1 = buildCurvedTankTreadSegmentSvg(
+      { x: 630, y: 288 },
+      { x: 805, y: 264 },
+      { x: 985, y: 215 },
+      {
+        id: 'map-seg-1',
+        className: 'is-inactive',
+        trackSeparation: treadCfg.trackSeparationPx,
+        treadWidth: treadCfg.treadWidthPx,
+        treadPitch: treadCfg.treadPitchPx,
+        endFadeRatio: treadCfg.endFadeRatio,
+        fillColor: treadCfg.inactiveColor,
+        shadowColor: treadCfg.shadowColor,
+        opacity: treadCfg.inactiveOpacity,
+      }
+    );
 
     this.root = document.createElement('div');
     this.root.className = 'map-select-root hidden';
@@ -79,8 +117,12 @@ export class MapSelectUI {
             <span class="map-lamp-beam"></span>
           </div>
 
-          <!-- Tactical Chalk Zone Outlines & Dashed Route Behind Cards -->
+          <!-- Tactical Chalk Zone Outlines & Crisp SVG Military Tank Tread Route Behind Cards -->
           <svg class="map-board-annotations" viewBox="0 0 1280 620" preserveAspectRatio="none">
+            <defs>
+              ${seg0.defs}
+              ${seg1.defs}
+            </defs>
             <!-- Green forest tactical zone outline behind Card 01 -->
             <ellipse cx="268" cy="186" rx="140" ry="72" fill="rgba(74, 114, 58, 0.14)" stroke="rgba(116, 166, 86, 0.42)" stroke-width="2" />
             <circle cx="215" cy="176" r="10" fill="none" stroke="rgba(116, 166, 86, 0.36)" stroke-width="1.5" />
@@ -91,15 +133,9 @@ export class MapSelectUI {
             <circle cx="972" cy="158" r="19" fill="none" stroke="rgba(226, 232, 240, 0.34)" stroke-width="1.6" />
             <circle cx="1028" cy="136" r="9" fill="none" stroke="rgba(226, 232, 240, 0.34)" stroke-width="1.5" />
 
-            <!-- Dashed route connecting Map 01 -> Map 02 -> Map 03 -->
-            <path
-              d="M 275 245 Q 455 312 630 288 T 985 215"
-              fill="none"
-              stroke="rgba(226, 232, 240, 0.56)"
-              stroke-width="3.5"
-              stroke-dasharray="10 10"
-              stroke-linecap="round"
-            />
+            <!-- Vector Military Tank Tread Tracks connecting Map 01 -> Map 02 -> Map 03 -->
+            ${seg0.markup}
+            ${seg1.markup}
           </svg>
 
           <!-- Pinned Briefing Sticky Note (Top Center) -->
@@ -210,11 +246,19 @@ export class MapSelectUI {
     this.cardsStageEl = this.query<HTMLElement>('.map-cards-stage');
     this.bottomBarEl = this.query<HTMLElement>('.map-bottom-bar');
 
+    this.root
+      .querySelectorAll<SVGGElement>('[data-tread-segment]')
+      .forEach((seg) => this.routeSegmentEls.push(seg));
+
     const cardsRowEl = this.query<HTMLDivElement>('[data-map-select="cards-row"]');
     for (const mapDef of cfg.maps) {
       const wrap = this.createMapCardElement(mapDef);
       cardsRowEl.appendChild(wrap);
       this.cardWraps.set(mapDef.id, wrap);
+      const dioramaCanvas = wrap.querySelector<HTMLCanvasElement>('.map-thumb-diorama-canvas');
+      if (dioramaCanvas) {
+        this.dioramaCanvases.set(mapDef.id, dioramaCanvas);
+      }
       const countEl = wrap.querySelector<HTMLSpanElement>('.map-progress-count');
       if (countEl) {
         this.progressCountEls.set(mapDef.id, countEl);
@@ -260,11 +304,7 @@ export class MapSelectUI {
     wrap.dataset.mapId = mapDef.id;
     wrap.style.setProperty('--map-card-tilt', `${mapDef.tiltDeg}deg`);
 
-    const thumbPath = MAP_THUMBNAILS_MANIFEST[mapDef.thumbnailKey];
     const fallbackSvg = this.buildFallbackTerrainSVG(mapDef.id);
-    const imgHtml = thumbPath
-      ? `<img class="map-thumb-img" src="${thumbPath}" alt="${mapDef.name}" decoding="async" draggable="false" />`
-      : '';
 
     wrap.innerHTML = `
       <div class="map-card-select-frame" aria-hidden="true"></div>
@@ -298,7 +338,12 @@ export class MapSelectUI {
 
             <div class="map-thumb-frame">
               <div class="map-thumb-fallback">${fallbackSvg}</div>
-              ${imgHtml}
+              <canvas
+                class="map-thumb-diorama-canvas"
+                data-map-diorama="${mapDef.id}"
+                aria-hidden="true"
+              ></canvas>
+              <div class="map-thumb-vignette" aria-hidden="true"></div>
             </div>
 
             <div class="map-card-progress">
@@ -316,14 +361,6 @@ export class MapSelectUI {
         </div>
       </button>
     `;
-
-    // Graceful fallback if an optional configured image path fails to load
-    const imgEl = wrap.querySelector<HTMLImageElement>('.map-thumb-img');
-    if (imgEl) {
-      imgEl.addEventListener('error', () => {
-        imgEl.remove();
-      });
-    }
 
     const btn = wrap.querySelector<HTMLButtonElement>('.map-card-btn')!;
     btn.addEventListener('click', () => {
@@ -535,10 +572,43 @@ export class MapSelectUI {
       const btn = wrap.querySelector<HTMLButtonElement>('.map-card-btn');
       btn?.setAttribute('aria-checked', selected ? 'true' : 'false');
     }
+    this.syncTreadRouteHighlight();
+  }
+
+  private syncTreadRouteHighlight(): void {
+    const treadCfg = TANK_TREAD_ROUTE_CONFIG.mapSelect;
+    // Segment 0 connects Map 01 (rung-ram) <-> Map 02 (sa-mac)
+    // Segment 1 connects Map 02 (sa-mac) <-> Map 03 (mat-trang)
+    const activeFlags = [
+      this.selectedMapId === 'rung-ram' || this.selectedMapId === 'sa-mac',
+      this.selectedMapId === 'sa-mac' || this.selectedMapId === 'mat-trang',
+    ];
+
+    for (let i = 0; i < this.routeSegmentEls.length; i++) {
+      const seg = this.routeSegmentEls[i];
+      const active = activeFlags[i] ?? false;
+      seg.classList.toggle('is-active', active);
+      seg.classList.toggle('is-inactive', !active);
+      seg.setAttribute(
+        'opacity',
+        (active ? treadCfg.activeOpacity : treadCfg.inactiveOpacity).toFixed(3)
+      );
+      const fillGroup = seg.querySelector<SVGGElement>('.tank-tread-fill');
+      if (fillGroup) {
+        fillGroup.setAttribute(
+          'fill',
+          active ? treadCfg.activeAccentColor : treadCfg.inactiveColor
+        );
+      }
+    }
   }
 
   public getSelectedMapId(): MapId {
     return this.selectedMapId;
+  }
+
+  public getDioramaCanvases(): ReadonlyMap<MapId, HTMLCanvasElement> {
+    return this.dioramaCanvases;
   }
 
   public setTankColor(colorId: TankColorId): void {

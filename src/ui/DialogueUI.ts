@@ -1,7 +1,6 @@
 import {
   DIALOGUE_PORTRAIT_MANIFEST,
   DIALOGUE_UI_ASSETS,
-  type CharacterExpression,
 } from '../config/assetsManifest';
 import {
   DIALOGUE_SEQUENCES,
@@ -10,6 +9,7 @@ import {
   type DialogueSequenceId,
 } from '../config/dialogueData';
 import { GAME_CONFIG } from '../config/gameConfig';
+import { AssetManager } from '../core/AssetManager';
 import { DialogueLogic, type ActiveDialogueStep } from '../logic/DialogueLogic';
 
 export type DialogueBackdropMode = 'solid' | 'dim';
@@ -32,13 +32,6 @@ const ALL_PORTRAIT_ANIM_CLASSES: readonly DialogueAnimationId[] = [
   'portrait-slide-calm',
   'portrait-nod-confirm',
   'portrait-angry-jolt',
-];
-
-const ALL_EXPRESSIONS: readonly CharacterExpression[] = [
-  'vui-1',
-  'vui-2',
-  'nghiem-tuc',
-  'tuc-gian',
 ];
 
 /**
@@ -87,7 +80,6 @@ export class DialogueUI {
             <img
               class="dlg-portrait-img"
               data-dlg="portrait-img"
-              src="${DIALOGUE_PORTRAIT_MANIFEST['vui-1']}"
               alt="Tiến sĩ Hoàng"
               decoding="sync"
               draggable="false"
@@ -189,8 +181,6 @@ export class DialogueUI {
       event.stopPropagation();
       this.handleConfirm();
     });
-
-    this.preloadAllPortraits();
   }
 
   public get isOpen(): boolean {
@@ -255,22 +245,10 @@ export class DialogueUI {
     this.root.remove();
   }
 
-  private preloadAllPortraits(): void {
-    if (typeof Image === 'undefined') {
-      return;
-    }
-    for (let i = 0; i < ALL_EXPRESSIONS.length; i++) {
-      const exp = ALL_EXPRESSIONS[i];
-      const img = new Image();
-      img.decoding = 'async';
-      img.src = DIALOGUE_PORTRAIT_MANIFEST[exp];
-      this.preloadedImages.push(img);
-    }
-  }
-
   private renderStep(step: ActiveDialogueStep): void {
     this.speakerEl.textContent = step.speaker;
-    this.portraitImgEl.src = DIALOGUE_PORTRAIT_MANIFEST[step.expression];
+    const cached = AssetManager.getInstance().getPortrait(step.expression);
+    this.portraitImgEl.src = cached?.src ?? DIALOGUE_PORTRAIT_MANIFEST[step.expression];
     this.triggerPortraitAnimation(step.animationId, step.expression === 'tuc-gian');
     this.updateNextButtonLabel(step.isLastLine);
     this.syncTextDom();

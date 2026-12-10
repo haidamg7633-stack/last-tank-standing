@@ -2,15 +2,24 @@ import type { MapId } from '../config/assetsManifest';
 import { GAME_CONFIG } from '../config/gameConfig';
 import type { CircleCollider } from '../core/PhysicsSystem';
 
+export type MudPatchShapeKind =
+  | 'organic_pool'
+  | 'elongated_trench'
+  | 'kidney_bog'
+  | 'twin_lobe';
+
 export interface MudPatchLogic {
   readonly id: number;
   readonly x: number;
   readonly z: number;
   readonly radius: number;
-  /** Visual organic rotation (radians) & slight elliptical stretch read by MapEnvironmentVisual */
+  /** Visual organic rotation (radians) & elliptical/elongated stretch read by MapEnvironmentVisual */
   readonly rotationY: number;
   readonly aspectX: number;
   readonly aspectZ: number;
+  /** Randomized mud bog silhouette archetype (including elongated channels & curved kidneys) */
+  readonly shapeKind: MudPatchShapeKind;
+  readonly shapeSeed: number;
 }
 
 export type SandstormPhase = 'CALM' | 'WARNING' | 'PEAK' | 'FADING';
@@ -189,7 +198,8 @@ export class MapEnvironmentLogic {
   }
 
   /**
-   * Checks whether world coordinate `(x, z)` lies inside any Jungle Mud Patch.
+   * Checks whether world coordinate `(x, z)` lies inside any Jungle Mud Patch
+   * (honors rotated elongated / elliptical mud patch footprint cleanly).
    */
   public isPointInMud(x: number, z: number): boolean {
     if (this.mapId !== 'rung-ram' || this.mudPatches.length === 0) {
@@ -199,8 +209,14 @@ export class MapEnvironmentLogic {
       const m = this.mudPatches[i];
       const dx = x - m.x;
       const dz = z - m.z;
-      const effectiveRadius = m.radius * 0.96;
-      if (dx * dx + dz * dz <= effectiveRadius * effectiveRadius) {
+      const cosR = Math.cos(-m.rotationY);
+      const sinR = Math.sin(-m.rotationY);
+      const lx = dx * cosR - dz * sinR;
+      const lz = dx * sinR + dz * cosR;
+      const rx = Math.max(0.5, m.radius * m.aspectX * 0.94);
+      const rz = Math.max(0.5, m.radius * m.aspectZ * 0.94);
+      const normSq = (lx * lx) / (rx * rx) + (lz * lz) / (rz * rz);
+      if (normSq <= 1.0) {
         return true;
       }
     }
@@ -574,14 +590,39 @@ export class MapEnvironmentLogic {
           continue;
         }
 
+        // Pick varied mud bog shapes (including elongated trenches, curved kidneys & pinched twin lobes)
+        const roll = Math.random();
+        let shapeKind: MudPatchShapeKind;
+        let aspectX: number;
+        let aspectZ: number;
+        if (roll < 0.36) {
+          shapeKind = 'elongated_trench';
+          aspectX = 1.42 + Math.random() * 0.42;
+          aspectZ = 0.6 + Math.random() * 0.16;
+        } else if (roll < 0.62) {
+          shapeKind = 'kidney_bog';
+          aspectX = 1.24 + Math.random() * 0.3;
+          aspectZ = 0.72 + Math.random() * 0.18;
+        } else if (roll < 0.82) {
+          shapeKind = 'twin_lobe';
+          aspectX = 1.32 + Math.random() * 0.3;
+          aspectZ = 0.72 + Math.random() * 0.16;
+        } else {
+          shapeKind = 'organic_pool';
+          aspectX = 0.9 + Math.random() * 0.28;
+          aspectZ = 0.84 + Math.random() * 0.24;
+        }
+
         patches.push({
           id: i + 1,
           x,
           z,
           radius,
           rotationY: Math.random() * Math.PI * 2,
-          aspectX: 0.92 + Math.random() * 0.16,
-          aspectZ: 0.92 + Math.random() * 0.16,
+          aspectX,
+          aspectZ,
+          shapeKind,
+          shapeSeed: Math.floor(Math.random() * 100000),
         });
         break;
       }

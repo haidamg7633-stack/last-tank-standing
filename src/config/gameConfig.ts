@@ -1164,6 +1164,39 @@ export const GAME_CONFIG = {
         trackDustCountPerTick: 2,
         trackDustLifetime: 1.25,
       },
+      /** Subtle decorative lunar surface craters color-matched to Moon regolith terrain */
+      craters: {
+        textureSize: 384,
+        /** Strictly above tiled ground peak (y = 0) and below tank tracks (0.055) / scorch marks (0.062) */
+        groundY: 0.024,
+        renderOrder: 1,
+        /** Pre-existing decorative impact craters scattered organically across the lunar surface */
+        surfaceCraters: {
+          count: 34,
+          largeRatio: 0.24,
+          mediumRatio: 0.42,
+          radiusLargeMin: 3.8,
+          radiusLargeMax: 5.6,
+          radiusMediumMin: 2.2,
+          radiusMediumMax: 3.5,
+          radiusSmallMin: 1.2,
+          radiusSmallMax: 2.0,
+          minSpacing: 4.8,
+          obstacleClearance: 1.4,
+          spawnClearRadius: 5.0,
+          outerArenaPadding: 14,
+          opacity: 0.88,
+        },
+        /** Soft low-contrast lunar relief matched to scene sun azimuth (zero harsh black blobs) */
+        relief: {
+          sunElevationDeg: 46.0,
+          minInnerShade: 0.66,
+          maxRimHighlight: 1.18,
+          normalStrength: 0.42,
+          bowlAoDepth: 0.08,
+          fallbackRegolithHex: '#9aa3b0',
+        },
+      },
     },
     'rung-ram': {
       /** Mud Patches: 4-6 organic mud pools (2x radius) slowing Player down toward 1.25x quai-01 speed (mitigated by terrainSlowResist) & enemies by 10% */
@@ -1598,9 +1631,8 @@ export const GAME_CONFIG = {
       minNumber: 1,
       maxNumber: 99,
     },
-    /** Reuses Pause showroom dark palette, turntable & 5s double-flicker spotlight system */
-    backgroundImagePath: './assets/textures/ui/garage-bg.svg',
-    backgroundColor: 0x070a0f,
+    /** Industrial Hangar dark palette, turntable & 5s double-flicker spotlight system */
+    backgroundColor: 0x0a0f16,
     floorShadowOpacity: 0.45,
     pedestalColor: 0x262f3a,
     pedestalOuterColor: 0x151a22,
@@ -1610,17 +1642,17 @@ export const GAME_CONFIG = {
     pedestalHeight: 0.24,
     pedestalFitMargin: 0.35,
     floorSize: 56,
-    /** Left-shifted optical-axis viewport (0.64 width -> turntable dead-level at ~32% X, clear of right panels) */
+    /** Left-shifted optical-axis center ratio (0.64 -> turntable dead-level at ~32% X, clear of right panels) */
     viewportWidthRatio: 0.64,
     /** Camera framing & mouse-wheel zoom limits (meters) */
-    cameraFov: 34,
+    cameraFov: 36,
     cameraDistance: 10.6,
     minZoomDistance: 6.4,
-    maxZoomDistance: 13.8,
+    maxZoomDistance: 13.2,
     zoomStep: 0.85,
     zoomFollowSpeed: 12,
-    cameraElevationDeg: 17.5,
-    lookAtY: 0.36,
+    cameraElevationDeg: 14.0,
+    lookAtY: 0.48,
     /** Forward Z offset past pedestal rim used to project the cream tank nameplate */
     nameplateOffsetZ: 0.24,
     anchorClamp: {
@@ -1634,25 +1666,25 @@ export const GAME_CONFIG = {
     dragSensitivity: 0.0085,
     rotationFollowSpeed: 14,
     inertiaDamping: 6.5,
-    /** Synchronized single overhead 3D SpotLight + fill/rim (matching Pause showroom) */
-    ambientIntensity: 0.24,
-    spotLightColor: 0xdbeafe,
-    spotLightIntensity: 135,
-    spotLightDistance: 32,
-    spotLightAngleRad: 0.44,
-    spotLightPenumbra: 0.98,
-    spotLightPosition: { x: 0, y: 11.4, z: 0.8 } as Vec3Tuple,
+    /** Synchronized single overhead 3D SpotLight + studio fill/rim */
+    ambientIntensity: 0.22,
+    spotLightColor: 0xe2eeff,
+    spotLightIntensity: 145,
+    spotLightDistance: 34,
+    spotLightAngleRad: 0.46,
+    spotLightPenumbra: 0.96,
+    spotLightPosition: { x: 0, y: 11.4, z: 1.0 } as Vec3Tuple,
     spotLightTargetY: 0.5,
-    fillLightIntensity: 0.36,
-    rimLightIntensity: 0.92,
+    fillLightIntensity: 0.38,
+    rimLightIntensity: 1.05,
     shadowMapSize: 2048,
-    /** Single wide soft volumetric CSS cone synced to 5s double-flicker (identical to Pause) */
+    /** Subtle CSS spotlight bloom synced to 5s double-flicker (complements 3D volumetric shafts) */
     spotlightBeam: {
       topOffsetVh: -22,
-      widthVh: 240,
-      heightVh: 120,
-      blurPx: 36,
-      peakOpacity: 1.0,
+      widthVh: 220,
+      heightVh: 116,
+      blurPx: 40,
+      peakOpacity: 0.36,
     },
     /** Double-flicker every 5.0 seconds (identical to Pause showroom VFX) */
     spotlightFlicker: {
@@ -1975,13 +2007,13 @@ export const GAME_CONFIG = {
     fillLightIntensity: 0.36,
     rimLightIntensity: 0.92,
     shadowMapSize: 2048,
-    /** Single wide soft volumetric CSS cone matched to 1.5x turntable width & 5s double-flicker */
+    /** Subtle overhead CSS spotlight bloom synced to 5s double-flicker (preserves terrain & headlight readability) */
     spotlightBeam: {
       topOffsetVh: -22,
-      widthVh: 240,
-      heightVh: 120,
-      blurPx: 36,
-      peakOpacity: 1.0,
+      widthVh: 220,
+      heightVh: 116,
+      blurPx: 38,
+      peakOpacity: 0.56,
     },
     /** Double-flicker every 5.0 seconds (synced between 3D SpotLight & single Volumetric Cone) */
     spotlightFlicker: {
@@ -3929,47 +3961,49 @@ export const GAME_CONFIG = {
    */
   mainMenuShowcase: {
     backgroundColor: 0x000000,
-    /** Normalized viewport rectangle (CSS left/top/width/height ratios matching mockup) */
-    viewportRect: {
-      leftRatio: 0.44,
-      topRatio: 0.27,
-      widthRatio: 0.50,
-      heightRatio: 0.60,
-    },
-    /** Locked 3/4 rear-left angle: red jerrycan rear bottom-left, cannon upper-right */
+    fogDensity: 0.052,
+    /** Right-shifted optical-axis center & safe span leaving an even black margin along the right screen edge */
+    centerXNorm: 0.665,
+    showcaseWidthRatio: 0.56,
+    /** Locked 3/4 rear-left angle preserved from original Main Menu (zero user rotation) */
     lockedYawRad: 2.18,
     tankColor: 'm-den' as TankColorId,
-    cameraFov: 32,
-    cameraDistance: 6.35,
-    cameraElevationDeg: 22.5,
-    lookAtY: 0.68,
-    /** Static flat dark slate-blue turntable underneath the tank */
-    pedestalRadius: 3.85,
-    pedestalHeight: 0.18,
-    pedestalColor: 0x222c38,
-    pedestalOuterColor: 0x10161e,
-    pedestalRimColor: 0x334155,
-    floorShadowOpacity: 0.55,
-    /** Overhead spotlight + subtle cool studio fill/rim (zero ambient residual when off) */
-    ambientIntensity: 0.34,
+    /** Camera framing matched to Pause showcase with breathing room for the outer Garage hazard collar */
+    cameraFov: 34,
+    cameraDistance: 12.0,
+    cameraElevationDeg: 16.5,
+    lookAtY: 0.36,
+    /** Full Garage turntable geometry (dark slate disc + dual luminous blue rings + beveled hazard collar + 4 underglow lights) */
+    pedestalRadius: 3.15,
+    pedestalHeight: 0.24,
+    pedestalFitMargin: 0.65,
+    pedestalColor: 0x262f3a,
+    pedestalOuterColor: 0x151a22,
+    pedestalRimColor: 0x5aa8f5,
+    pedestalInnerRimColor: 0x60a5fa,
+    floorShadowOpacity: 0.5,
+    /** Pause-matched overhead spotlight + studio fill/rim (zero residual light during 2s blackout) */
+    ambientIntensity: 0.26,
     spotLightColor: 0xdbeafe,
-    spotLightIntensity: 155,
-    spotLightDistance: 28,
-    spotLightAngleRad: 0.56,
-    spotLightPenumbra: 0.92,
-    spotLightPosition: { x: 0.4, y: 10.2, z: 1.6 } as Vec3Tuple,
-    spotLightTargetY: 0.45,
-    fillLightIntensity: 0.52,
-    rimLightIntensity: 1.05,
-    shadowMapSize: 1024,
+    spotLightIntensity: 140,
+    spotLightDistance: 32,
+    spotLightAngleRad: 0.45,
+    spotLightPenumbra: 0.96,
+    spotLightPosition: { x: 0, y: 11.4, z: 0.8 } as Vec3Tuple,
+    spotLightTargetY: 0.5,
+    fillLightIntensity: 0.42,
+    rimLightIntensity: 1.0,
+    shadowMapSize: 2048,
+    /** Headlight opacity on Main Menu (scales with fluorescent flicker and drops to 0 during blackout) */
+    headlightOpacity: 0.46,
     /** Single wide soft volumetric CSS overhead cone matching Pause screen & synced to 5s/2s light cycle */
     spotlightBeam: {
-      centerXNorm: 0.69,
+      centerXNorm: 0.665,
       topOffsetVh: -22,
       widthVh: 220,
       heightVh: 118,
-      blurPx: 34,
-      peakOpacity: 1.0,
+      blurPx: 36,
+      peakOpacity: 0.92,
     },
     /** Exact 5.0s lit / 2.0s pitch-black cycle with fluorescent flicker off & flicker on */
     lightCycle: {
@@ -4011,23 +4045,66 @@ export const GAME_CONFIG = {
   },
 
   /**
+   * Global Startup Boot Preloading Screen (`BootLoadingUI`):
+   * Displayed immediately on page load before Main Menu to preload all 3D models,
+   * textures, procedural canvases, SFX/BGM audio, and pre-compile GPU shaders.
+   */
+  bootLoading: {
+    eyebrow: 'LT-07 // GIAO THỨC NẠP TRƯỚC TÀI NGUYÊN',
+    title: 'KHỞI ĐỘNG HỆ THỐNG // ASTERION',
+    badge: 'BOOT',
+    segmentsCount: 28,
+    lerpSpeed: 9.5,
+    completeHoldMs: 250,
+    fadeOutMs: 260,
+    phases: {
+      models: {
+        start: 0.0,
+        end: 0.35,
+        message: 'Đang nạp mô hình 3D & đơn vị chiến đấu...',
+      },
+      textures: {
+        start: 0.35,
+        end: 0.6,
+        message: 'Đang nạp bề mặt địa hình & tài nguyên hình ảnh...',
+      },
+      audio: {
+        start: 0.6,
+        end: 0.75,
+        message: 'Đang đồng bộ kho âm thanh chiến thuật...',
+      },
+      warmup: {
+        start: 0.75,
+        end: 0.95,
+        message: 'Đang biên dịch Shader & dựng trước giao diện 3D...',
+      },
+      ready: {
+        start: 0.95,
+        end: 1.0,
+        message: 'Hệ thống LT-07 sẵn sàng!',
+      },
+    },
+  },
+
+  /**
    * Tactical Deployment Loading Screen (`LoadingScreenUI`).
+   * Fast transition (~0.35s-0.5s) since assets are pre-cached & GPU-warmed at boot.
    */
   loadingScreen: {
     segmentsCount: 28,
-    /** Smooth visual interpolation speed toward actual load progress */
-    lerpSpeed: 7.5,
-    /** Hold at 100% before smoothly revealing the arena */
-    completeHoldMs: 250,
-    fadeOutMs: 220,
+    /** Fast smooth visual interpolation speed toward match assembly progress */
+    lerpSpeed: 12.5,
+    /** Brief crisp hold at 100% before smoothly revealing the arena */
+    completeHoldMs: 140,
+    fadeOutMs: 180,
     zoneTitles: {
       'mat-trang': 'KHU VỰC: BỀ MẶT MẶT TRĂNG',
       'rung-ram': 'KHU VỰC: RỪNG RẬM',
       'sa-mac': 'KHU VỰC: SA MẠC',
     } as Record<MapId, string>,
     statusMessages: {
-      terrain: 'Đang nạp địa hình & cấu trúc bề mặt...',
-      assets: 'Đang đồng bộ vật cản, đơn vị & hệ thống âm thanh...',
+      terrain: 'Đang dựng bố cục địa hình & vật cản...',
+      assets: 'Đang triển khai đơn vị & hiệu ứng môi trường...',
       weapons: 'Đang hiệu chỉnh lõi vũ khí LT-07...',
       ready: 'Sẵn sàng triển khai LT-07!',
     },
@@ -4055,6 +4132,827 @@ export const GAME_CONFIG = {
     durationSec: 4.0,
     title: 'CẢNH BÁO: VÒNG BO ĐANG THU HẸP',
     subtitle: 'Đạt mốc 500 tiêu diệt — Di chuyển vào vùng an toàn!',
+  },
+} as const;
+
+/**
+ * Data-driven configuration for the 3D Industrial Military Maintenance Hangar
+ * (`GarageEnvironmentVisual.ts`) backing the Garage customization screen.
+ * Keeps hangar architecture ~35-45% darker than the hero tank LT-07 while providing
+ * depth fog, 3-point separation lighting, volumetric light shafts, animated exhaust fans,
+ * floating dust motes, and smooth clamped camera parallax/orbit limits.
+ */
+export const GARAGE_ENV_CONFIG = {
+  /** Atmospheric exponential depth fog separating dark background from hero tank */
+  fogColor: 0x0a0f16,
+  fogDensity: 0.044,
+
+  /** Procedural CanvasTexture dimensions & industrial palette */
+  textures: {
+    concreteSize: 512,
+    steelSize: 512,
+    hazardSize: 256,
+    gratingSize: 256,
+    signWidth: 512,
+    signHeight: 128,
+    concreteBaseHex: '#1c222b',
+    rivetedSteelBaseHex: '#262f3b',
+    hazardYellowHex: '#d4a224',
+    hazardBlackHex: '#181c22',
+    accentBlueHex: '#5da9e9',
+    signTitleText: 'BAY 07 // ASTERION',
+    signSubText: 'MAINTENANCE BAY · SECTOR 04',
+  },
+
+  /** Material brightness multipliers keeping hangar 35-45% darker than LT-07 */
+  materials: {
+    floorTint: 0x9aa4b2,
+    floorRoughness: 0.85,
+    floorMetalness: 0.14,
+    wallTint: 0x738091,
+    wallRoughness: 0.78,
+    wallMetalness: 0.36,
+    blastDoorTint: 0x8694a6,
+    blastDoorRoughness: 0.7,
+    blastDoorMetalness: 0.44,
+    steelBeamColor: 0x1d2530,
+    steelBeamRoughness: 0.68,
+    steelBeamMetalness: 0.48,
+    darkTrimColor: 0x131922,
+    cableColor: 0x12161d,
+    crateOliveColor: 0x222c28,
+    crateSlateColor: 0x202731,
+    drumColor: 0x262d36,
+    drumAccentColor: 0x6e4f21,
+    hazardTint: 0xb6bec8,
+    catwalkTint: 0x798697,
+  },
+
+  /** Spatial layout of the open U-shaped industrial hangar bay (meters, floor at y = -pedestalHeight) */
+  layout: {
+    floorWidth: 42,
+    floorDepth: 32,
+    floorCenterX: 3.5,
+    floorCenterZ: -2.5,
+    backWallZ: -9.4,
+    backWallWidth: 38,
+    backWallHeight: 7.4,
+    backWallCenterX: 3.2,
+    leftWallX: -8.6,
+    rightWallX: 16.5,
+    sideWallDepth: 16.0,
+    sideWallCenterZ: -1.8,
+    /** Heavy 2-leaf armored blast door centered behind turntable */
+    blastDoorWidth: 5.5,
+    blastDoorHeight: 3.25,
+    blastDoorDepth: 0.56,
+    /** Stencil signboard mounted above blast door */
+    signWidth: 3.45,
+    signHeight: 0.62,
+    signY: 3.56,
+    signZ: -8.78,
+    /** Symmetrical I-beam column rows framing the open U-bay + outer right wing support */
+    columnXPositions: [-6.4, 6.4, 12.2] as readonly number[],
+    columnZPositions: [-8.5, -3.8, 0.9] as readonly number[],
+    columnHeight: 5.4,
+    /** Overhead truss girders & gantry crane rail */
+    trussY: 4.55,
+    gantryRailY: 4.28,
+    gantryHoistX: -2.15,
+    gantryHoistZ: -3.8,
+    /** Mid-high perforated steel grating catwalk with slender handrails */
+    catwalkY: 2.52,
+    catwalkDepth: 1.05,
+    catwalkRailHeight: 0.78,
+    /** Turntable beveled hazard collar & 4 perimeter underglow fixtures */
+    hazardCollarInnerRadius: 3.25,
+    hazardCollarOuterRadius: 3.68,
+    hazardCollarHeight: 0.21,
+    underglowLightRadius: 3.64,
+    underglowLightAnglesDeg: [42, 138, 222, 318] as readonly number[],
+  },
+
+  /** Animated recessed industrial ventilation exhaust fans on both sides of the blast door */
+  fans: {
+    positions: [
+      { x: -4.45, y: 1.38, z: -9.28 },
+      { x: 4.45, y: 1.38, z: -9.28 },
+    ] as readonly Vec3Tuple[],
+    radius: 1.04,
+    bladeCount: 6,
+    rotationSpeedRad: 1.15,
+    backlightColor: 0x4b8fd1,
+    backlightOpacity: 0.42,
+    housingColor: 0x161d26,
+    bladeColor: 0x1f2834,
+  },
+
+  /** 3-point industrial lighting & turntable underglow (tanks stay crisply separated on dark paint) */
+  lights: {
+    /** Cool blue rim/kick light from rear-left */
+    leftRimColor: 0x5da9e9,
+    leftRimIntensity: 1.55,
+    leftRimPosition: { x: -6.8, y: 4.2, z: -6.4 } as Vec3Tuple,
+    /** Subtle warm amber industrial kick light from rear-right */
+    rightRimColor: 0xf59e0b,
+    rightRimIntensity: 0.72,
+    rightRimPosition: { x: 6.8, y: 3.3, z: -5.8 } as Vec3Tuple,
+    /** 4 low perimeter underglow diodes illuminating tank underside & tracks */
+    underglowColor: 0x5da9e9,
+    underglowIntensity: 1.45,
+    underglowDistance: 5.2,
+    underglowDecay: 2.0,
+    /** Subtle backlit exhaust-fan spill */
+    fanSpillColor: 0x4d92d6,
+    fanSpillIntensity: 1.1,
+    fanSpillDistance: 7.5,
+    /** Physical emissive light strips on ceiling & columns */
+    ceilingTubeColor: 0xdbeafe,
+    leftColumnStripColor: 0x5da9e9,
+    rightColumnStripColor: 0xf59e0b,
+  },
+
+  /** 3D volumetric light shafts (soft additive GLSL ShaderMaterial cones/trapezoids) */
+  volumetricShafts: {
+    enabled: true,
+    mainOpacity: 0.088,
+    sideOpacity: 0.072,
+    scrollSpeed: 0.045,
+    shafts: [
+      {
+        /** Primary overhead shaft descending from ceiling gantry onto the turntable */
+        color: 0xbfe0ff,
+        opacityRole: 'main' as const,
+        topRadius: 0.85,
+        bottomRadius: 3.55,
+        height: 7.6,
+        position: { x: 0.0, y: 2.55, z: -0.35 } as Vec3Tuple,
+        rotation: { x: 0.05, y: 0, z: 0 } as Vec3Tuple,
+      },
+      {
+        /** Left slanted cool shaft from upper-left vent/skylight across midground */
+        color: 0x5da9e9,
+        opacityRole: 'side' as const,
+        topRadius: 0.55,
+        bottomRadius: 2.45,
+        height: 7.4,
+        position: { x: -4.25, y: 2.25, z: -5.4 } as Vec3Tuple,
+        rotation: { x: 0.24, y: 0, z: -0.32 } as Vec3Tuple,
+      },
+      {
+        /** Right slanted subtle shaft balancing depth on the right bay wing */
+        color: 0x8bbde8,
+        opacityRole: 'side' as const,
+        topRadius: 0.52,
+        bottomRadius: 2.35,
+        height: 7.2,
+        position: { x: 4.35, y: 2.2, z: -5.6 } as Vec3Tuple,
+        rotation: { x: 0.22, y: 0, z: 0.3 } as Vec3Tuple,
+      },
+    ] as const,
+  },
+
+  /** Lightweight pooled ambient dust motes floating slowly inside hangar light beams */
+  dustMotes: {
+    enabled: true,
+    count: 54,
+    color: 0xcbe4ff,
+    opacity: 0.42,
+    minSizePx: 2.2,
+    maxSizePx: 4.8,
+    driftSpeed: 0.14,
+    boundsMin: { x: -5.4, y: 0.08, z: -7.2 } as Vec3Tuple,
+    boundsMax: { x: 5.6, y: 4.35, z: 3.6 } as Vec3Tuple,
+  },
+
+  /** Clamped vertical orbit limits (mouse-move parallax & idle breathing disabled by default) */
+  cameraMotion: {
+    /** Vertical drag pitch limits (keeps camera strictly above floor and below ceiling trusses) */
+    minElevationDeg: 10.5,
+    maxElevationDeg: 22.5,
+    pitchDragSensitivity: 0.065,
+    elevationFollowSpeed: 10.0,
+    /** Camera stays strictly fixed on pointer hover — orbit only via active left-drag */
+    parallaxEnabled: false,
+    parallaxMaxOffsetX: 0,
+    parallaxMaxOffsetY: 0,
+    parallaxLookAtFactor: 0,
+    parallaxFollowSpeed: 0,
+    breathingAmpX: 0,
+    breathingAmpY: 0,
+    breathingFreqX: 0,
+    breathingFreqY: 0,
+  },
+} as const;
+
+/**
+ * Data-driven styling & spacing config for crisp SVG military tank-tread connectors
+ * linking maps (`MapSelectUI`) and campaign stages (`StageSelectUI`).
+ */
+export const TANK_TREAD_ROUTE_CONFIG = {
+  /** Map Selection curved route connecting the 3 map cards (viewBox 1280x620) */
+  mapSelect: {
+    trackSeparationPx: 14.5,
+    treadWidthPx: 10.5,
+    treadPitchPx: 14.5,
+    endFadeRatio: 0.16,
+    activeColor: '#dbe8f8',
+    activeAccentColor: '#7cc0ff',
+    activeOpacity: 0.68,
+    inactiveColor: '#cbd5e1',
+    inactiveOpacity: 0.34,
+    shadowColor: 'rgba(6, 10, 16, 0.58)',
+  },
+  /** Stage Selection straight route connecting the 3 hex nodes per map */
+  stageSelect: {
+    trackSeparationPx: 13.5,
+    treadWidthPx: 9.5,
+    treadPitchPx: 13.5,
+    nodeEndTrimPx: 34,
+    endFadeRatio: 0.18,
+    selectedOpacity: 0.9,
+    unlockedOpacity: 0.68,
+    lockedOpacity: 0.25,
+    lockedColor: '#94a3b8',
+    shadowColor: 'rgba(6, 10, 16, 0.66)',
+  },
+} as const;
+
+/**
+ * Data-driven configuration for the upgraded 3D Pause Screen backdrop (`PauseMapBackdropVisual.ts`):
+ * - Real circular map terrain disc (`rung-v02`, `samac-v2`, Moon regolith) with smooth radial alpha fade
+ * - Per-map live ambient VFX running independently on `pauseDt` while gameplay remains frozen
+ * - Synchronized headlights and biome-tuned surface brightness
+ */
+export const PAUSE_ENV_CONFIG = {
+  /** Must match Pause overlay & scene fog color bit-for-bit so edges vanish seamlessly */
+  backgroundColor: 0x070a0f,
+  fogDensity: 0.058,
+
+  /** Circular real-map terrain disc beneath the tank (top surface flush at y = 0) */
+  ground: {
+    radius: 5.4,
+    radialSegments: 64,
+    textureRepeat: 2.35,
+    /** Radial alpha mask (0..1 normalized radius): opaque inside innerRadius, smoothstep to 0 at outerRadius */
+    fadeInnerRadiusNorm: 0.44,
+    fadeOuterRadiusNorm: 0.96,
+    alphaMapSize: 256,
+    /** Exact ground brightness per map (Jungle keeps 0.8 = 20% darker ground) */
+    surfaceBrightnessByMap: {
+      'rung-ram': 0.8,
+      'sa-mac': 0.86,
+      'mat-trang': 0.84,
+    } as Record<MapId, number>,
+    /** Fallback albedo tint if a map terrain GLB is unavailable */
+    fallbackColorByMap: {
+      'rung-ram': 0x2f3b28,
+      'sa-mac': 0x9b7e56,
+      'mat-trang': 0x5c636e,
+    } as Record<MapId, number>,
+  },
+
+  /** Per-map ambient VFX kept gently animated during PAUSED state (60 FPS lightweight pools) */
+  vfx: {
+    /** Jungle (`rung-ram`): warm yellow-green fireflies drifting around the tank */
+    jungle: {
+      fireflyCount: 30,
+      colorCore: 0xd9f99d,
+      colorGlow: 0x84cc16,
+      minSizePx: 4.5,
+      maxSizePx: 9.0,
+      opacity: 0.85,
+      minRadius: 1.15,
+      maxRadius: 4.35,
+      minY: 0.25,
+      maxY: 2.35,
+      driftSpeed: 0.32,
+      twinkleSpeed: 2.2,
+    },
+    /** Moon (`mat-trang`): silvery dust motes + micro-rock specks in zero-gravity float */
+    moon: {
+      dustCount: 40,
+      dustColor: 0xe2e8f0,
+      minSizePx: 2.8,
+      maxSizePx: 6.0,
+      dustOpacity: 0.62,
+      rockCount: 12,
+      rockColor: 0x9aa4b2,
+      minRadius: 1.35,
+      maxRadius: 4.45,
+      minY: 0.22,
+      maxY: 2.55,
+      driftSpeed: 0.16,
+      tumbleSpeed: 0.55,
+    },
+    /** Desert (`sa-mac`): delicate wispy sand-wind streaks + fine blowing sand motes */
+    desert: {
+      ribbonCount: 7,
+      ribbonColor: 0xe6c896,
+      ribbonOpacity: 0.2,
+      ribbonSpeed: 2.4,
+      sandMoteCount: 30,
+      sandMoteColor: 0xedd3a6,
+      minSizePx: 2.2,
+      maxSizePx: 4.6,
+      sandMoteOpacity: 0.45,
+      sandSpeed: 2.1,
+      areaHalfX: 4.8,
+      minY: 0.15,
+      maxY: 2.15,
+      areaHalfZ: 4.2,
+    },
+  },
+} as const;
+
+/**
+ * Data-driven configuration for Matte-Damp 2.5D Recessed Mud Pits on Jungle (`rung-ram`):
+ * - Zero specular white glare (`MeshLambertMaterial`, matte damp earth)
+ * - Warm natural forest earth-brown palette harmonized with darkened `rung-v02`
+ * - High-res 512x512 4-layer Procedural CanvasTexture (FBM eroded feathered edge,
+ *   directional 2.5D inner bank drop-shadow, fine earthy mud grain, sparse dark moss tufts)
+ */
+export const MUD_DEPTH_CONFIG = {
+  /** High-resolution Procedural CanvasTexture size */
+  textureSize: 512,
+  /** Strictly above terrain peak (y = 0) and below tank tracks (0.055) / mud bubbles */
+  mudGroundY: 0.024,
+  mudRenderOrder: 1,
+  /** Balanced warm earth-brown palette matched to `rung-v02` exposure (after ACES tone mapping) */
+  edgeDirtColor: '#8d7552',
+  bankLightColor: '#a6875e',
+  bankMidColor: '#7e6140',
+  bankShadowColor: '#5b4228',
+  centerMudColor: '#684c2e',
+  deepMireColor: '#553c22',
+  /** Refined 2.5D inner drop-shadow strength (clear depth without crushing to black) */
+  shadowStrength: 0.38,
+  /** Outer organic FBM edge feather width (fraction of normalized SDF) */
+  edgeFeather: 0.16,
+  /** Sparse ultra-matte dark moss grass tufts along outer rim (zero bright green flash) */
+  rimGrass: {
+    enabled: true,
+    countMin: 4,
+    countMax: 6,
+    scaleMin: 0.18,
+    scaleMax: 0.3,
+    baseColorHex: '#2c401a',
+    tipColorHex: '#3a5422',
+  },
+} as const;
+
+export interface MapObstacleDressingTheme {
+  /** Multiplicative color tint applied on top of the auto-sampled `.glb` rock color */
+  readonly colorTint: number;
+  /** Brightness fine-tuning multiplier on top of sampled `.glb` rock color */
+  readonly brightnessMultiplier: number;
+  /** Per-instance subtle brightness variation (±6% = 0.06) */
+  readonly instanceColorJitter: number;
+  /** Fallback rock albedo if `.glb` material cannot be sampled */
+  readonly fallbackRockColor: number;
+  /** Low-poly rock vertex angularity (Moon sharper meteor facets) */
+  readonly angularSharpness: number;
+  /** Contact AO decal opacity hugging the rock Box3 base */
+  readonly contactAoOpacity: number;
+  readonly contactAoScalePadding: number;
+  /** Embedded medium-small skirt rocks interlocking into the main rock's base */
+  readonly skirtRocksMin: number;
+  readonly skirtRocksMax: number;
+  readonly skirtRadiusRatioMin: number;
+  readonly skirtRadiusRatioMax: number;
+  readonly skirtRadialMin: number;
+  readonly skirtRadialMax: number;
+  /** Small scattered pebbles transitioning smoothly onto the floor */
+  readonly pebblesMin: number;
+  readonly pebblesMax: number;
+  readonly pebbleRadiusMin: number;
+  readonly pebbleRadiusMax: number;
+  readonly pebbleRadialMin: number;
+  readonly pebbleRadialMax: number;
+  /** Desert-only low wind-swept sand drifts hugging rock base */
+  readonly sandDrifts?: {
+    readonly countMin: number;
+    readonly countMax: number;
+    readonly colorTint: number;
+    readonly brightnessMultiplier: number;
+    readonly fallbackSandColor: number;
+    readonly heightScale: number;
+  };
+  /** Jungle-only 3D low-poly grass & fern tufts tucked into rock base crevices */
+  readonly grassTufts?: {
+    readonly countMin: number;
+    readonly countMax: number;
+    readonly scaleMin: number;
+    readonly scaleMax: number;
+    readonly radialMin: number;
+    readonly radialMax: number;
+    readonly baseColorHex: string;
+    readonly tipColorHex: string;
+  };
+}
+
+/**
+ * Data-driven configuration for `ObstacleDressingBuilder` across all 3 biomes:
+ * - Automatically samples real rock `.glb` albedo & roughness/metalness so side rocks & pebbles
+ *   blend 100% seamlessly with each obstacle asset (zero physics/hitbox changes, InstancedMesh batched).
+ */
+export const OBSTACLE_DRESSING_CONFIG = {
+  /** Contact AO decal elevation strictly above terrain y = 0 and below track marks (0.055) */
+  contactAoGroundY: 0.015,
+  contactAoRenderOrder: 1,
+  contactAoTextureSize: 128,
+  /** Fraction of skirt rock & pebble height buried beneath y = 0 so nothing ever floats */
+  skirtRockEmbedRatio: 0.32,
+  pebbleEmbedRatio: 0.36,
+  byMap: {
+    'rung-ram': {
+      colorTint: 0xffffff,
+      brightnessMultiplier: 0.96,
+      instanceColorJitter: 0.06,
+      fallbackRockColor: 0x5c6158,
+      angularSharpness: 0.2,
+      contactAoOpacity: 0.72,
+      contactAoScalePadding: 1.32,
+      skirtRocksMin: 2,
+      skirtRocksMax: 4,
+      skirtRadiusRatioMin: 0.24,
+      skirtRadiusRatioMax: 0.4,
+      skirtRadialMin: 0.72,
+      skirtRadialMax: 0.9,
+      pebblesMin: 4,
+      pebblesMax: 7,
+      pebbleRadiusMin: 0.1,
+      pebbleRadiusMax: 0.21,
+      pebbleRadialMin: 1.0,
+      pebbleRadialMax: 1.32,
+      grassTufts: {
+        countMin: 4,
+        countMax: 7,
+        scaleMin: 0.28,
+        scaleMax: 0.52,
+        radialMin: 0.84,
+        radialMax: 1.18,
+        baseColorHex: '#2c401a',
+        tipColorHex: '#3a5422',
+      },
+    },
+    'sa-mac': {
+      colorTint: 0xffffff,
+      brightnessMultiplier: 0.98,
+      instanceColorJitter: 0.06,
+      fallbackRockColor: 0x9b7a54,
+      angularSharpness: 0.24,
+      contactAoOpacity: 0.66,
+      contactAoScalePadding: 1.3,
+      skirtRocksMin: 2,
+      skirtRocksMax: 4,
+      skirtRadiusRatioMin: 0.24,
+      skirtRadiusRatioMax: 0.4,
+      skirtRadialMin: 0.72,
+      skirtRadialMax: 0.9,
+      pebblesMin: 4,
+      pebblesMax: 7,
+      pebbleRadiusMin: 0.1,
+      pebbleRadiusMax: 0.2,
+      pebbleRadialMin: 1.0,
+      pebbleRadialMax: 1.32,
+      sandDrifts: {
+        countMin: 1,
+        countMax: 2,
+        colorTint: 0xffffff,
+        brightnessMultiplier: 0.96,
+        fallbackSandColor: 0xb7996b,
+        heightScale: 0.24,
+      },
+    },
+    'mat-trang': {
+      colorTint: 0xffffff,
+      brightnessMultiplier: 0.98,
+      instanceColorJitter: 0.06,
+      fallbackRockColor: 0x7b838f,
+      angularSharpness: 0.3,
+      contactAoOpacity: 0.7,
+      contactAoScalePadding: 1.3,
+      skirtRocksMin: 2,
+      skirtRocksMax: 4,
+      skirtRadiusRatioMin: 0.23,
+      skirtRadiusRatioMax: 0.39,
+      skirtRadialMin: 0.72,
+      skirtRadialMax: 0.9,
+      pebblesMin: 5,
+      pebblesMax: 7,
+      pebbleRadiusMin: 0.1,
+      pebbleRadiusMax: 0.21,
+      pebbleRadialMin: 1.0,
+      pebbleRadialMax: 1.34,
+    },
+  } as Record<MapId, MapObstacleDressingTheme>,
+} as const;
+
+export interface MapDioramaAssetPlacement {
+  readonly assetKey: MapObstacleAssetKey;
+  readonly position: Vec3Tuple;
+  readonly rotationY: number;
+  readonly visualRadius: number;
+  readonly castShadow: boolean;
+}
+
+export interface MapDioramaBiomeConfig {
+  readonly camera: {
+    readonly position: Vec3Tuple;
+    readonly lookAt: Vec3Tuple;
+    readonly fov: number;
+  };
+  readonly sky: {
+    readonly topColor: number;
+    readonly horizonColor: number;
+    readonly fogNear: number;
+    readonly fogFar: number;
+    readonly sunHazeColor?: number;
+    readonly sunHazeDir?: Vec3Tuple;
+    readonly sunHazeStrength?: number;
+  };
+  readonly ground: {
+    readonly size: number;
+    readonly centerZ: number;
+    readonly textureRepeat: number;
+    readonly surfaceBrightness: number;
+    readonly fallbackColor: number;
+  };
+  readonly lights: {
+    readonly ambientColor: number;
+    readonly ambientIntensity: number;
+    readonly hemiSkyColor: number;
+    readonly hemiGroundColor: number;
+    readonly hemiIntensity: number;
+    readonly dirColor: number;
+    readonly dirIntensity: number;
+    readonly dirPosition: Vec3Tuple;
+    readonly rimColor?: number;
+    readonly rimIntensity?: number;
+    readonly rimPosition?: Vec3Tuple;
+  };
+  readonly assets: readonly MapDioramaAssetPlacement[];
+}
+
+/**
+ * Data-driven photographic composition & VFX configuration for the 3 live 3D Map Preview
+ * Dioramas (`MapPreviewDiorama.ts`) rendered inside the Map Selection cards via a single
+ * shared offscreen `WebGLRenderer`.
+ */
+export const MAP_PREVIEW_DIORAMA_CONFIG = {
+  /** Offscreen render target dimensions (16:10 matching `.map-thumb-frame`) */
+  renderWidthCss: 448,
+  renderHeightCss: 280,
+  maxPixelRatio: 1.5,
+  toneMappingExposure: 1.06,
+  /** Capped VFX framerate for the 3 small map preview cards (smooth yet 50% lighter on GPU) */
+  targetFps: 30,
+
+  byMap: {
+    'rung-ram': {
+      camera: {
+        position: { x: 0.0, y: 2.05, z: 7.5 },
+        lookAt: { x: 0.2, y: 0.95, z: -8.5 },
+        fov: 40,
+      },
+      sky: {
+        topColor: 0x16241d,
+        horizonColor: 0x2b4235,
+        fogNear: 11.5,
+        fogFar: 44.0,
+      },
+      ground: {
+        size: 88,
+        centerZ: -24,
+        textureRepeat: 9,
+        surfaceBrightness: 0.8,
+        fallbackColor: 0x354728,
+      },
+      lights: {
+        ambientColor: 0x8fb89d,
+        ambientIntensity: 0.58,
+        hemiSkyColor: 0x5c856f,
+        hemiGroundColor: 0x26311d,
+        hemiIntensity: 0.52,
+        dirColor: 0xfff0d4,
+        dirIntensity: 1.42,
+        dirPosition: { x: 14, y: 18, z: 10 },
+      },
+      assets: [
+        // Foreground-left rock cluster hugging the mud bog edge
+        {
+          assetKey: 'da-rung-1',
+          position: { x: -2.85, y: 0, z: 1.85 },
+          rotationY: 0.62,
+          visualRadius: 1.65,
+          castShadow: true,
+        },
+        {
+          assetKey: 'da-rung-nho-01',
+          position: { x: -1.65, y: 0, z: 2.75 },
+          rotationY: 1.9,
+          visualRadius: 0.82,
+          castShadow: true,
+        },
+        // Midground flanking bushes/rocks framing the sightline to the station
+        {
+          assetKey: 'bui-cay',
+          position: { x: -6.2, y: 0, z: -7.5 },
+          rotationY: 0.4,
+          visualRadius: 2.1,
+          castShadow: false,
+        },
+        {
+          assetKey: 'da-rung-04',
+          position: { x: 5.8, y: 0, z: -5.4 },
+          rotationY: 2.35,
+          visualRadius: 1.75,
+          castShadow: true,
+        },
+        // Distant background-right Asterion Jungle Research Station veiled in forest mist
+        {
+          assetKey: 'tram-rung',
+          position: { x: 3.15, y: 0, z: -14.8 },
+          rotationY: -0.58,
+          visualRadius: 4.9,
+          castShadow: true,
+        },
+      ],
+    },
+    'sa-mac': {
+      camera: {
+        position: { x: 0.0, y: 1.95, z: 7.6 },
+        lookAt: { x: 0.25, y: 1.45, z: -8.8 },
+        fov: 40,
+      },
+      sky: {
+        topColor: 0x5e4024,
+        horizonColor: 0xc99b59,
+        fogNear: 13.0,
+        fogFar: 52.0,
+        sunHazeColor: 0xffdea3,
+        sunHazeDir: { x: 0.48, y: 0.16, z: -0.86 },
+        sunHazeStrength: 0.42,
+      },
+      ground: {
+        size: 96,
+        centerZ: -26,
+        textureRepeat: 9,
+        surfaceBrightness: 0.92,
+        fallbackColor: 0xb08a58,
+      },
+      lights: {
+        ambientColor: 0xe6c391,
+        ambientIntensity: 0.56,
+        hemiSkyColor: 0xebd1a4,
+        hemiGroundColor: 0x6b4c2b,
+        hemiIntensity: 0.48,
+        dirColor: 0xffebd1,
+        dirIntensity: 1.85,
+        dirPosition: { x: 18, y: 15, z: 9 },
+      },
+      assets: [
+        // Foreground-left desert boulder formation casting sharp angled shadow
+        {
+          assetKey: 'da-samac-01',
+          position: { x: -2.8, y: 0, z: 2.15 },
+          rotationY: 0.85,
+          visualRadius: 1.72,
+          castShadow: true,
+        },
+        {
+          assetKey: 'da-samac-nho-01',
+          position: { x: -1.45, y: 0, z: 2.95 },
+          rotationY: 2.15,
+          visualRadius: 0.78,
+          castShadow: true,
+        },
+        // Midground flanking desert ridges
+        {
+          assetKey: 'da-samac-02',
+          position: { x: -7.2, y: 0, z: -10.2 },
+          rotationY: 1.35,
+          visualRadius: 2.4,
+          castShadow: false,
+        },
+        {
+          assetKey: 'da-samac-nho-02',
+          position: { x: 5.4, y: 0, z: -4.8 },
+          rotationY: -0.7,
+          visualRadius: 1.15,
+          castShadow: true,
+        },
+        // Distant background-right Desert Tower rising boldly on the hazy horizon
+        {
+          assetKey: 'thap-samac',
+          position: { x: 3.05, y: 0, z: -15.5 },
+          rotationY: -0.42,
+          visualRadius: 4.5,
+          castShadow: true,
+        },
+      ],
+    },
+    'mat-trang': {
+      camera: {
+        position: { x: 0.0, y: 1.8, z: 7.4 },
+        lookAt: { x: 0.2, y: 1.65, z: -8.5 },
+        fov: 41,
+      },
+      sky: {
+        topColor: 0x050811,
+        horizonColor: 0x131d30,
+        fogNear: 15.0,
+        fogFar: 56.0,
+      },
+      ground: {
+        size: 96,
+        centerZ: -26,
+        textureRepeat: 9,
+        surfaceBrightness: 0.78,
+        fallbackColor: 0x626b78,
+      },
+      lights: {
+        ambientColor: 0x8ea4c8,
+        ambientIntensity: 0.44,
+        hemiSkyColor: 0x7c97c2,
+        hemiGroundColor: 0x1b2230,
+        hemiIntensity: 0.36,
+        dirColor: 0xeef5ff,
+        dirIntensity: 1.68,
+        dirPosition: { x: 16, y: 20, z: 12 },
+        rimColor: 0x7ec4ff,
+        rimIntensity: 1.15,
+        rimPosition: { x: -12, y: 9, z: -18 },
+      },
+      assets: [
+        // Foreground-left Hero Lunar Rocket framed low-angle against starry cosmos
+        {
+          assetKey: 'ten-lua-map-mtrang',
+          position: { x: -2.45, y: 0, z: 1.55 },
+          rotationY: 0.48,
+          visualRadius: 1.85,
+          castShadow: true,
+        },
+        {
+          assetKey: 'da-mtrang-nho-01',
+          position: { x: -1.1, y: 0, z: 2.9 },
+          rotationY: 1.2,
+          visualRadius: 0.65,
+          castShadow: true,
+        },
+        {
+          assetKey: 'da-mtrang-nho-02',
+          position: { x: -3.75, y: 0, z: 2.55 },
+          rotationY: 2.6,
+          visualRadius: 0.72,
+          castShadow: true,
+        },
+        // Far-left lunar boulder balancing horizon depth
+        {
+          assetKey: 'da-mtrang-03',
+          position: { x: -7.0, y: 0, z: -10.5 },
+          rotationY: 0.9,
+          visualRadius: 2.25,
+          castShadow: false,
+        },
+        // Distant background-right Lunar Research Station catching silver-blue rim light
+        {
+          assetKey: 'tram-mtrang',
+          position: { x: 3.35, y: 0, z: -15.5 },
+          rotationY: -0.52,
+          visualRadius: 4.8,
+          castShadow: true,
+        },
+      ],
+    },
+  } as Record<MapId, MapDioramaBiomeConfig>,
+
+  /** Jungle diorama mud pit placement (sweeping diagonally across foreground-to-midground) */
+  jungleMudPatch: {
+    x: -0.45,
+    z: 0.45,
+    spanX: 3.7,
+    spanZ: 2.5,
+    rotationY: -0.32,
+  },
+
+  /** Lightweight per-biome animated VFX counts (locked 60 FPS across all 3 cards) */
+  vfx: {
+    jungle: {
+      fireflyCount: 30,
+      leafCount: 14,
+    },
+    desert: {
+      ribbonCount: 8,
+      sandMoteCount: 40,
+    },
+    moon: {
+      starCount: 130,
+      dustCount: 44,
+      shootingStarIntervalMin: 3.2,
+      shootingStarIntervalMax: 5.8,
+    },
   },
 } as const;
 

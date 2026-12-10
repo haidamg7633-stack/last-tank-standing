@@ -1,7 +1,13 @@
 import { UI_ASSETS_MANIFEST, type MapId } from '../config/assetsManifest';
-import { GAME_CONFIG, type StageDefinition, type StageId } from '../config/gameConfig';
+import {
+  GAME_CONFIG,
+  TANK_TREAD_ROUTE_CONFIG,
+  type StageDefinition,
+  type StageId,
+} from '../config/gameConfig';
 import type { CampaignProgressManager } from '../core/CampaignProgressManager';
 import { renderTacticalButtonHTML } from './TacticalButton';
+import { buildStraightTankTreadSegmentSvg } from './TankTreadRouteSvg';
 
 export interface StageSelectUICallbacks {
   onChangeMap: (mapId: MapId) => void;
@@ -138,7 +144,7 @@ export class StageSelectUI {
               <svg
                 class="stage-map-route-svg"
                 data-stage="map-route"
-                viewBox="0 0 100 100"
+                viewBox="0 0 640 420"
                 preserveAspectRatio="none"
                 aria-hidden="true"
               ></svg>
@@ -355,6 +361,8 @@ export class StageSelectUI {
     this.containerEl.style.transition = 'none';
     this.containerEl.style.transform = 'translate3d(0, 110vh, 0)';
     void this.containerEl.offsetWidth;
+    // Re-sync tank tread SVG aspect ratio once layout box is measurable
+    this.renderTankTreadRoute(this.progress.getStagesForMap(this.currentMapId));
 
     this.containerEl.style.transition = `transform ${slideInDurationMs}ms ${slideInEasing}`;
     this.containerEl.style.transform = 'translate3d(0, 0, 0)';
@@ -455,8 +463,8 @@ export class StageSelectUI {
     this.mapCanvasEl.style.setProperty('--stage-map-contour', theme.contourColor);
     this.mapContoursEl.innerHTML = this.buildPlaceholderContoursSVG(mapDef.id);
 
-    // 3. Draw dashed route connecting the 3 stage nodes (Stage 1 -> Stage 2 -> Stage 3)
-    this.renderDashedRoute(stages);
+    // 3. Draw crisp vector SVG military tank-tread route connecting the 3 stage nodes
+    this.renderTankTreadRoute(stages);
 
     // 4. Build the 3 interactive stage nodes
     this.renderStageNodes(stages);
@@ -496,32 +504,78 @@ export class StageSelectUI {
     }
   }
 
-  private renderDashedRoute(stages: readonly StageDefinition[]): void {
+  private renderTankTreadRoute(stages: readonly StageDefinition[]): void {
     if (stages.length < 2) {
       this.mapRouteSvgEl.innerHTML = '';
       return;
     }
-    const pts = stages
-      .map((s) => `${s.nodePosition.xPct},${s.nodePosition.yPct}`)
-      .join(' ');
+
+    // Match viewBox aspect ratio to actual rendered canvas box so tread lugs stay 100% proportional
+    const rect = this.mapCanvasEl.getBoundingClientRect();
+    const vbW = rect.width > 60 ? Math.round(rect.width) : 640;
+    const vbH = rect.height > 60 ? Math.round(rect.height) : 420;
+    this.mapRouteSvgEl.setAttribute('viewBox', `0 0 ${vbW} ${vbH}`);
+
+    const treadCfg = TANK_TREAD_ROUTE_CONFIG.stageSelect;
+    const defsParts: string[] = [];
+    const markupParts: string[] = [];
+
+    for (let i = 0; i < stages.length - 1; i++) {
+      const fromStage = stages[i];
+      const toStage = stages[i + 1];
+
+      const p0 = {
+        x: (fromStage.nodePosition.xPct / 100) * vbW,
+        y: (fromStage.nodePosition.yPct / 100) * vbH,
+      };
+      const p1 = {
+        x: (toStage.nodePosition.xPct / 100) * vbW,
+        y: (toStage.nodePosition.yPct / 100) * vbH,
+      };
+
+      const targetUnlocked = this.progress.isStageUnlocked(toStage.id);
+      const touchesSelected =
+        targetUnlocked &&
+        (fromStage.id === this.currentStageId || toStage.id === this.currentStageId);
+
+      const stateClass = !targetUnlocked
+        ? 'is-locked'
+        : touchesSelected
+          ? 'is-selected'
+          : 'is-unlocked';
+      const opacity = !targetUnlocked
+        ? treadCfg.lockedOpacity
+        : touchesSelected
+          ? treadCfg.selectedOpacity
+          : treadCfg.unlockedOpacity;
+      const fillColor = !targetUnlocked
+        ? treadCfg.lockedColor
+        : 'var(--stage-map-accent, #7cc0ff)';
+
+      const seg = buildStraightTankTreadSegmentSvg(
+        p0,
+        p1,
+        treadCfg.nodeEndTrimPx,
+        {
+          id: `stage-seg-${this.currentMapId}-${i}`,
+          className: stateClass,
+          trackSeparation: treadCfg.trackSeparationPx,
+          treadWidth: treadCfg.treadWidthPx,
+          treadPitch: treadCfg.treadPitchPx,
+          endFadeRatio: treadCfg.endFadeRatio,
+          fillColor,
+          shadowColor: treadCfg.shadowColor,
+          opacity,
+        }
+      );
+
+      defsParts.push(seg.defs);
+      markupParts.push(seg.markup);
+    }
+
     this.mapRouteSvgEl.innerHTML = `
-      <polyline
-        points="${pts}"
-        fill="none"
-        stroke="rgba(8, 12, 18, 0.72)"
-        stroke-width="1.9"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-      />
-      <polyline
-        points="${pts}"
-        fill="none"
-        stroke="rgba(241, 245, 249, 0.82)"
-        stroke-width="0.95"
-        stroke-dasharray="2.4 2.2"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-      />
+      <defs>${defsParts.join('')}</defs>
+      ${markupParts.join('')}
     `;
   }
 
@@ -592,6 +646,7 @@ export class StageSelectUI {
       btn.setAttribute('aria-checked', selected ? 'true' : 'false');
     });
 
+    this.renderTankTreadRoute(this.progress.getStagesForMap(this.currentMapId));
     this.syncSelectedStageDetails();
     this.callbacks.onSelectStage(stageId);
   }

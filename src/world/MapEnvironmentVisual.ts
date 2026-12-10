@@ -1,12 +1,29 @@
 import * as THREE from 'three';
 import type { MapId } from '../config/assetsManifest';
-import { GAME_CONFIG, MAP_GROUND_TILING_CONFIG } from '../config/gameConfig';
+import {
+  GAME_CONFIG,
+  MAP_GROUND_TILING_CONFIG,
+  MUD_DEPTH_CONFIG,
+} from '../config/gameConfig';
+import {
+  AssetManager,
+  safeDisposeResource,
+  type ProceduralTextureKey,
+} from '../core/AssetManager';
 import type { MapObstacleLogic } from '../core/MapObstacleSystem';
 import type { PlayerLogic } from '../entities/player/PlayerLogic';
 import type {
   MapEnvironmentLogic,
   MeteorStrikeLogic,
+  MudPatchLogic,
+  MudPatchShapeKind,
 } from '../logic/MapEnvironmentLogic';
+import type { AssetLoader } from '../utils/AssetLoader';
+import { LunarCratersVfx } from '../vfx/LunarCratersVfx';
+import {
+  ObstacleDressingBuilder,
+  createLowPolyGrassTuftGeometry,
+} from './ObstacleDressingBuilder';
 
 interface GroundTileRecord {
   readonly x: number;
@@ -339,64 +356,320 @@ function createSoftCircleTexture(
   return tex;
 }
 
-function createOrganicMudTexture(): THREE.CanvasTexture {
-  const size = 512;
-  const k = size / 256;
+function mudHash2D(ix: number, iy: number, seed: number): number {
+  let h =
+    Math.imul(ix, 374761393) ^
+    Math.imul(iy, 668265263) ^
+    Math.imul(seed, 1442695041);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
+}
+
+function mudValueNoise2D(x: number, y: number, seed: number): number {
+  const ix = Math.floor(x);
+  const iy = Math.floor(y);
+  const fx = x - ix;
+  const fy = y - iy;
+  const ux = fx * fx * (3 - 2 * fx);
+  const uy = fy * fy * (3 - 2 * fy);
+  const a = mudHash2D(ix, iy, seed);
+  const b = mudHash2D(ix + 1, iy, seed);
+  const c = mudHash2D(ix, iy + 1, seed);
+  const d = mudHash2D(ix + 1, iy + 1, seed);
+  return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
+}
+
+function mudFbm2D(x: number, y: number, seed: number, octaves: number): number {
+  let sum = 0;
+  let amp = 0.5;
+  let freq = 1;
+  let norm = 0;
+  for (let i = 0; i < octaves; i++) {
+    sum += mudValueNoise2D(x * freq, y * freq, seed + i * 31) * amp;
+    norm += amp;
+    freq *= 2.02;
+    amp *= 0.5;
+  }
+  return sum / Math.max(0.001, norm);
+}
+
+function smoothMin(a: number, b: number, k: number): number {
+  const h = Math.max(k - Math.abs(a - b), 0.0) / k;
+  return Math.min(a, b) - h * h * k * 0.25;
+}
+
+/**
+ * Evaluates a normalized signed-distance-like radial field `rn` (`0` = deepest interior,
+ * `1.0` = organic outer mud boundary, `> 1.0` = outside on dry grass) for any of the 4
+ * randomized Jungle mud archetypes (`elongated_trench`, `kidney_bog`, `twin_lobe`, `organic_pool`),
+ * evaluated in the patch's rotated local coordinates while preserving world-aligned lighting!
+ */
+function evalMudPatchField(
+  worldNormX: number,
+  worldNormY: number,
+  patch: MudPatchLogic,
+  maxRadiusNorm: number
+): number {
+  // Transform from world-aligned square canvas coords [-1, 1] into patch-local rotated space
+  const wx = worldNormX * maxRadiusNorm;
+  const wz = worldNormY * maxRadiusNorm;
+  const cosR = Math.cos(-patch.rotationY);
+  const sinR = Math.sin(-patch.rotationY);
+  const lx = wx * cosR - wz * sinR;
+  const lz = wx * sinR + wz * cosR;
+
+  const rx = Math.max(0.25, patch.radius * patch.aspectX);
+  const rz = Math.max(0.25, patch.radius * patch.aspectZ);
+  // Local elliptical normalized coords where unit ellipse boundary is at u^2 + v^2 = 1
+  const ux = lx / rx;
+  const uz = lz / rz;
+
+  const seed = patch.shapeSeed || patch.id * 97;
+  const p1 = (seed * 1.73) % 6.28318;
+  const p2 = (seed * 3.19) % 6.28318;
+  const p3 = (seed * 5.41) % 6.28318;
+
+  let baseDist = 0;
+
+  if (patch.shapeKind === 'elongated_trench') {
+    // Gently meandering muddy channel/trench (curved spine along local X)
+    const bendAmp = 0.14 + (mudHash2D(patch.id, 4, seed) - 0.5) * 0.18;
+    const spineZ = Math.sin(ux * 2.1 + p1) * bendAmp;
+    const clampedX = Math.max(-0.56, Math.min(0.56, ux));
+    const dx = (ux - clampedX) * 1.48;
+    const dz = (uz - spineZ) * 1.08;
+    // Slight organic width taper along the trench length
+    const widthMod = 0.88 + 0.16 * Math.cos(ux * 3.2 + p2);
+    baseDist = Math.hypot(dx, dz) / widthMod;
+  } else if (patch.shapeKind === 'kidney_bog') {
+    // Curved crescent / kidney-bean forest swamp
+    const curveSign = mudHash2D(patch.id, 9, seed) > 0.5 ? 1 : -1;
+    const arcZ = curveSign * (0.28 * ux * ux - 0.1);
+    const clampedX = Math.max(-0.46, Math.min(0.46, ux));
+    const dx = (ux - clampedX) * 1.55;
+    const dz = (uz - arcZ) * 1.15;
+    const widthMod = 0.9 + 0.15 * Math.sin(ux * 2.4 + p1);
+    baseDist = Math.hypot(dx, dz) / widthMod;
+  } else if (patch.shapeKind === 'twin_lobe') {
+    // Smoothly merged twin-lobe / peanut swamp with organic waist pinch
+    const offZ = (mudHash2D(patch.id, 13, seed) - 0.5) * 0.24;
+    const d1 = Math.hypot((ux + 0.42) * 1.28, (uz - offZ) * 1.05);
+    const d2 = Math.hypot((ux - 0.42) * 1.22, (uz + offZ) * 1.12);
+    baseDist = smoothMin(d1, d2, 0.36);
+  } else {
+    // Classic irregular multi-lobe organic mud pond
+    const r = Math.hypot(ux, uz);
+    const theta = Math.atan2(uz, ux);
+    const lobeWarp =
+      0.08 * Math.sin(2 * theta + p1) +
+      0.055 * Math.cos(3 * theta + p2) +
+      0.032 * Math.sin(5 * theta + p3);
+    baseDist = r / Math.max(0.5, 0.94 + lobeWarp);
+  }
+
+  // Natural multi-octave FBM edge erosion across every shape archetype
+  const fbmEdge =
+    (mudFbm2D(ux * 2.7 + 4.3, uz * 2.7 + 7.1, seed + 17, 4) - 0.5) * 0.22;
+  return baseDist + fbmEdge;
+}
+
+/**
+ * Pre-generates a cached 512x512 matte-damp earthy mud archetype texture so Jungle matches
+ * instantiate mud pits in <1ms without re-running FBM noise on the main thread.
+ */
+export function createCachedMudArchetypeTexture(
+  shapeKind: MudPatchShapeKind
+): THREE.CanvasTexture {
+  const seedByKind: Record<MudPatchShapeKind, number> = {
+    organic_pool: 4109,
+    elongated_trench: 5237,
+    kidney_bog: 6389,
+    twin_lobe: 7451,
+  };
+  const syntheticPatch: MudPatchLogic = {
+    id: 1,
+    x: 0,
+    z: 0,
+    radius: 1.0,
+    aspectX: 1.0,
+    aspectZ: 1.0,
+    rotationY: 0,
+    shapeKind,
+    shapeSeed: seedByKind[shapeKind],
+  };
+  return createMatteEarthyMudTexture(syntheticPatch, 1.24);
+}
+
+function getMudArchetypeCacheKey(shapeKind: MudPatchShapeKind): ProceduralTextureKey {
+  switch (shapeKind) {
+    case 'elongated_trench':
+      return 'mud:elongated_trench';
+    case 'kidney_bog':
+      return 'mud:kidney_bog';
+    case 'twin_lobe':
+      return 'mud:twin_lobe';
+    default:
+      return 'mud:organic_pool';
+  }
+}
+
+/**
+ * Generates a unique high-resolution `512x512` matte-damp earthy mud pit `CanvasTexture`
+ * tailored to each patch's exact randomized silhouette (`elongated_trench`, `kidney_bog`,
+ * `twin_lobe`, `organic_pool`) with world-aligned 2.5D SDF-gradient directional depth shading
+ * and balanced warm forest earth-brown tones harmonized with `rung-v02`.
+ */
+function createMatteEarthyMudTexture(
+  patch: MudPatchLogic,
+  maxRadiusNorm: number
+): THREE.CanvasTexture {
+  const cfg = MUD_DEPTH_CONFIG;
+  const size = cfg.textureSize;
+  const seed = patch.shapeSeed || patch.id * 101;
+
+  const edgeCol = new THREE.Color(cfg.edgeDirtColor);
+  const bankLightCol = new THREE.Color(cfg.bankLightColor);
+  const bankMidCol = new THREE.Color(cfg.bankMidColor);
+  const bankShadowCol = new THREE.Color(cfg.bankShadowColor);
+  const centerCol = new THREE.Color(cfg.centerMudColor);
+  const deepCol = new THREE.Color(cfg.deepMireColor);
+
+  // Top-left (-X, -Z) shaded lip vs warm sunlit bottom-right (+X, +Z) sloped earthen bank
+  const shadowDirX = -0.78;
+  const shadowDirY = -0.62;
+
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    ctx.clearRect(0, 0, size, size);
-    const cx = size * 0.5;
-    const cy = size * 0.5;
+  const ctx = canvas.getContext('2d')!;
+  const img = ctx.createImageData(size, size);
+  const px = img.data;
 
-    // Soft overlapping organic lobes (dark damp brown-black with mossy olive sheen, zero harsh edge)
-    const lobes = [
-      { ox: 0, oy: 0, r: size * 0.44, a: 0.92 },
-      { ox: -22 * k, oy: -14 * k, r: size * 0.34, a: 0.72 },
-      { ox: 26 * k, oy: 12 * k, r: size * 0.32, a: 0.7 },
-      { ox: -10 * k, oy: 24 * k, r: size * 0.3, a: 0.65 },
-      { ox: 14 * k, oy: -22 * k, r: size * 0.28, a: 0.62 },
-    ];
-    for (let i = 0; i < lobes.length; i++) {
-      const l = lobes[i];
-      const grad = ctx.createRadialGradient(
-        cx + l.ox,
-        cy + l.oy,
-        l.r * 0.08,
-        cx + l.ox,
-        cy + l.oy,
-        l.r
-      );
-      grad.addColorStop(0, `rgba(26, 22, 16, ${l.a})`);
-      grad.addColorStop(0.45, `rgba(42, 36, 24, ${l.a * 0.88})`);
-      grad.addColorStop(0.72, `rgba(46, 52, 30, ${l.a * 0.52})`);
-      grad.addColorStop(1, 'rgba(34, 42, 24, 0.0)');
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(cx + l.ox, cy + l.oy, l.r, 0, Math.PI * 2);
-      ctx.fill();
+  // Precompute normalized SDF field across 512x512 so we can compute exact smooth outward normals via gradient
+  const rnField = new Float32Array(size * size);
+  for (let cy = 0; cy < size; cy++) {
+    const ny = (cy / (size - 1)) * 2 - 1;
+    for (let cx = 0; cx < size; cx++) {
+      const nx = (cx / (size - 1)) * 2 - 1;
+      rnField[cy * size + cx] = evalMudPatchField(nx, ny, patch, maxRadiusNorm);
     }
-
-    // Subtle damp specular puddle highlights near center
-    const sheen = ctx.createRadialGradient(
-      cx - 12 * k,
-      cy - 10 * k,
-      4 * k,
-      cx - 12 * k,
-      cy - 10 * k,
-      size * 0.25
-    );
-    sheen.addColorStop(0, 'rgba(104, 122, 82, 0.28)');
-    sheen.addColorStop(0.6, 'rgba(72, 82, 54, 0.12)');
-    sheen.addColorStop(1, 'rgba(72, 82, 54, 0.0)');
-    ctx.fillStyle = sheen;
-    ctx.beginPath();
-    ctx.arc(cx - 12 * k, cy - 10 * k, size * 0.25, 0, Math.PI * 2);
-    ctx.fill();
   }
+
+  const tmpCol = new THREE.Color();
+  const srgbTmp = new THREE.Color();
+  const feather = cfg.edgeFeather;
+
+  for (let cy = 0; cy < size; cy++) {
+    const ny = (cy / (size - 1)) * 2 - 1;
+    const yPrev = Math.max(0, cy - 2);
+    const yNext = Math.min(size - 1, cy + 2);
+    for (let cx = 0; cx < size; cx++) {
+      const nx = (cx / (size - 1)) * 2 - 1;
+      const xPrev = Math.max(0, cx - 2);
+      const xNext = Math.min(size - 1, cx + 2);
+      const idx = cy * size + cx;
+      const pIdx = idx * 4;
+
+      const rn = rnField[idx];
+
+      // Fine earthy soil grain & mottled patches matching `rung-v02`
+      const fineGrain = mudFbm2D(nx * 26.0 + 13.4, ny * 26.0 - 9.2, seed + 47, 3) - 0.5;
+      const midMottle = mudFbm2D(nx * 7.5 - 4.2, ny * 7.5 + 6.8, seed + 29, 3) - 0.5;
+      const microSpeck = mudHash2D(cx, cy, seed + 73) - 0.5;
+
+      // Layer 1: Organic feathered edge with fine eroded earth speckle dissolving into grass
+      const edgeNoise = fineGrain * 0.13 + midMottle * 0.09;
+      const alphaEnd = 1.0 + edgeNoise;
+      const alphaStart = Math.max(0.66, 1.0 - feather + edgeNoise * 0.65);
+
+      if (rn >= alphaEnd) {
+        px[pIdx] = 0;
+        px[pIdx + 1] = 0;
+        px[pIdx + 2] = 0;
+        px[pIdx + 3] = 0;
+        continue;
+      }
+
+      let alpha = 1.0;
+      if (rn > alphaStart) {
+        const t = (rn - alphaStart) / Math.max(0.02, alphaEnd - alphaStart);
+        const smooth = t * t * (3 - 2 * t);
+        const speckCut = Math.max(0, Math.min(1, 1 - smooth + fineGrain * 0.22));
+        alpha = Math.pow(speckCut, 1.15);
+      }
+
+      if (alpha <= 0.005) {
+        px[pIdx] = 0;
+        px[pIdx + 1] = 0;
+        px[pIdx + 2] = 0;
+        px[pIdx + 3] = 0;
+        continue;
+      }
+
+      // Layer 2 & 3: Balanced warm earth-brown ramp (outer mossy earth -> sloped bank -> rich brown mud)
+      if (rn >= 0.84) {
+        const t = Math.min(1, (rn - 0.84) / 0.16);
+        tmpCol.copy(bankMidCol).lerp(edgeCol, t);
+      } else if (rn >= 0.68) {
+        const t = (rn - 0.68) / 0.16;
+        tmpCol.copy(centerCol).lerp(bankMidCol, t * t * (3 - 2 * t));
+      } else {
+        const t = Math.max(0, rn) / 0.68;
+        tmpCol.copy(deepCol).lerp(centerCol, t * t);
+      }
+
+      // Exact outward normal of this elongated/curved shape from SDF finite-difference gradient
+      const gx = rnField[cy * size + xNext] - rnField[cy * size + xPrev];
+      const gy = rnField[yNext * size + cx] - rnField[yPrev * size + cx];
+      const gLen = Math.hypot(gx, gy) || 1;
+      const outNx = gx / gLen;
+      const outNy = gy / gLen;
+      const dirAlign = outNx * shadowDirX + outNy * shadowDirY;
+
+      // Soft warm-brown inner drop-shadow along top-left bank lip (NEVER black!)
+      if (dirAlign > 0 && rn > 0.46 && rn < 0.88) {
+        const wallProx =
+          rn < 0.78
+            ? Math.pow((rn - 0.46) / 0.32, 1.45)
+            : 1.0 - (rn - 0.78) / 0.1;
+        const shAmt =
+          Math.max(0, Math.min(1, wallProx)) *
+          Math.pow(dirAlign, 1.1) *
+          cfg.shadowStrength;
+        tmpCol.lerp(bankShadowCol, shAmt);
+      }
+
+      // Subtle warm oblique sunlit bank on opposing bottom-right sloped wall
+      if (dirAlign < 0 && rn > 0.64 && rn < 0.9) {
+        const bankPeak = Math.sin(((rn - 0.64) / 0.26) * Math.PI);
+        const litAmt = bankPeak * Math.pow(-dirAlign, 1.15) * 0.56;
+        tmpCol.lerp(bankLightCol, litAmt);
+      }
+
+      // Subtle inner bank toe crease for 2.5D sunken depth readability
+      const toeDist = Math.abs(rn - 0.7);
+      if (toeDist < 0.08) {
+        tmpCol.multiplyScalar(1 - (1 - toeDist / 0.08) * 0.09);
+      }
+
+      // Fine earthy mud grain + mottled warm-brown mud pockets (±13% natural texture contrast)
+      const puddleMask = rn < 0.64 ? Math.max(0, -midMottle - 0.12) * 0.32 : 0;
+      const grainMod = 1.0 + midMottle * 0.22 + fineGrain * 0.14 + microSpeck * 0.04 - puddleMask;
+      tmpCol.multiplyScalar(Math.max(0.68, grainMod));
+
+      srgbTmp.copy(tmpCol).convertLinearToSRGB();
+      px[pIdx] = Math.round(Math.max(0, Math.min(1, srgbTmp.r)) * 255);
+      px[pIdx + 1] = Math.round(Math.max(0, Math.min(1, srgbTmp.g)) * 255);
+      px[pIdx + 2] = Math.round(Math.max(0, Math.min(1, srgbTmp.b)) * 255);
+      px[pIdx + 3] = Math.round(Math.max(0, Math.min(1, alpha)) * 255);
+    }
+  }
+
+  ctx.putImageData(img, 0, 0);
+
   const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
   tex.needsUpdate = true;
   return tex;
 }
@@ -515,17 +788,19 @@ export class MapEnvironmentVisual {
   private fallingLeavesMesh: THREE.InstancedMesh | null = null;
   private fallingLeaves: FallingLeafData[] = [];
 
-  // Visual Polish Layer 1B: Moon outer-space shooting star & cold lunar gas vents
+  // Visual Polish Layer 1B: Moon outer-space shooting star, cold lunar gas vents & color-matched impact craters
   private shootingStar: ShootingStarState | null = null;
   private lunarVents: LunarVentEmitter[] = [];
   private lunarVentPlumes: LunarVentPlume[] = [];
   private lunarVentMesh: THREE.InstancedMesh | null = null;
+  private lunarCratersVfx: LunarCratersVfx | null = null;
 
   // Visual Polish Layer 1C: Desert rock-base ground sand streaks, decorative dust devils & sandstorm screen overlay
   private rockSandStreaks: RockSandStreak[] = [];
   private rockSandMaterial: THREE.MeshBasicMaterial | null = null;
   private dustDevils: DustDevilVisual[] = [];
   private sandstormOverlayEl: HTMLDivElement | null = null;
+  private obstacleDressing: ObstacleDressingBuilder | null = null;
   private sandstormTintEl: HTMLDivElement | null = null;
   private sandstormStreaksEl: HTMLDivElement | null = null;
   private sfxHooks: MapEnvironmentSfxHooks | null = null;
@@ -540,7 +815,8 @@ export class MapEnvironmentVisual {
     scene: THREE.Scene,
     obstacles: readonly MapObstacleLogic[] = [],
     terrainTemplate: THREE.Group | null = null,
-    maxAnisotropy = 8
+    maxAnisotropy = 8,
+    assetLoader: AssetLoader | null = null
   ): void {
     this.disposeMapEnvironment();
     this.scene = scene;
@@ -551,8 +827,19 @@ export class MapEnvironmentVisual {
       this.buildInstancedGroundGrid(mapId, terrainTemplate, maxAnisotropy);
     }
 
+    // Ground all playable rock obstacles (`da-*`) with auto color-synced InstancedMesh dressing
+    if (obstacles.length > 0) {
+      this.obstacleDressing = new ObstacleDressingBuilder(
+        mapId,
+        obstacles,
+        assetLoader,
+        terrainTemplate
+      );
+      this.root.add(this.obstacleDressing.root);
+    }
+
     if (mapId === 'mat-trang') {
-      this.buildMoonEnvironment(obstacles);
+      this.buildMoonEnvironment(obstacles, terrainTemplate, maxAnisotropy);
     } else if (mapId === 'rung-ram') {
       this.buildJungleEnvironment(logic, obstacles);
     } else if (mapId === 'sa-mac') {
@@ -821,6 +1108,7 @@ export class MapEnvironmentVisual {
    * - Desert: ground sand streaks anchored to that rock hide cleanly.
    */
   public onObstacleDestroyed(obstacleId: number): void {
+    this.obstacleDressing?.hideForObstacle(obstacleId);
     const scatterSpeed = GAME_CONFIG.visualPolish.jungle.fireflies.scatterSpeed;
     for (let i = 0; i < this.obstacleMotes.length; i++) {
       const m = this.obstacleMotes[i];
@@ -856,7 +1144,19 @@ export class MapEnvironmentVisual {
     }
   }
 
-  private buildMoonEnvironment(obstacles: readonly MapObstacleLogic[]): void {
+  private buildMoonEnvironment(
+    obstacles: readonly MapObstacleLogic[],
+    terrainTemplate: THREE.Group | null,
+    maxAnisotropy: number
+  ): void {
+    // 0. Color-matched Tycho-style lunar impact craters on the Moon surface + pooled meteor impact craters
+    this.lunarCratersVfx = new LunarCratersVfx(
+      obstacles,
+      terrainTemplate,
+      maxAnisotropy
+    );
+    this.root.add(this.lunarCratersVfx.root);
+
     const cCfg = GAME_CONFIG.visualPolish.moon.crystalDust;
 
     // Bright white-core icy-cyan crystal glow texture so floating zero-G specks pop against lunar regolith
@@ -1038,40 +1338,128 @@ export class MapEnvironmentVisual {
     };
   }
 
+  /**
+   * Builds matte-damp 2.5D recessed Jungle mud pits at exact `MudPatchLogic` coordinates
+   * (zero 3D smooth rim, zero glossy white specular, 100% warm earth-brown palette):
+   * - Uses `MeshLambertMaterial` (zero specular reflection) with 2 cached `512x512` 4-layer
+   *   earthy procedural textures (FBM eroded feathered edge, 2.5D directional inner drop-shadow,
+   *   warm sunlit opposing bank, and fine earthy mud grain).
+   * - Keeps world-aligned orientation so every mud pit's top-left shadow & bottom-right sunlit
+   *   bank match the Jungle lighting consistently, with sparse matte dark-moss outer tufts.
+   */
+  private buildJungleRecessedMudPits(mudPatches: readonly MudPatchLogic[]): void {
+    const cfg = MUD_DEPTH_CONFIG;
+    const planeGeo = new THREE.PlaneGeometry(2, 2);
+    planeGeo.rotateX(-Math.PI / 2);
+    this.disposables.push(planeGeo);
+
+    const grassMatrices: THREE.Matrix4[] = [];
+    const grassColors: THREE.Color[] = [];
+    const dummy = new THREE.Object3D();
+    const tmpCol = new THREE.Color();
+    const gCfg = cfg.rimGrass;
+
+    const am = AssetManager.getInstance();
+    for (let i = 0; i < mudPatches.length; i++) {
+      const patch = mudPatches[i];
+      const texKey = getMudArchetypeCacheKey(patch.shapeKind);
+      const tex = am.getOrCreateProceduralTexture(texKey, () =>
+        createCachedMudArchetypeTexture(patch.shapeKind)
+      );
+      const mat = new THREE.MeshLambertMaterial({
+        map: tex,
+        transparent: true,
+        opacity: 0.96,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -2,
+      });
+      this.disposables.push(mat);
+
+      const mesh = new THREE.Mesh(planeGeo, mat);
+      mesh.position.set(patch.x, cfg.mudGroundY + (i % 4) * 0.0008, patch.z);
+      mesh.rotation.y = patch.rotationY;
+      mesh.scale.set(
+        patch.radius * patch.aspectX * 1.24,
+        1,
+        patch.radius * patch.aspectZ * 1.24
+      );
+      mesh.receiveShadow = true;
+      mesh.castShadow = false;
+      mesh.renderOrder = cfg.mudRenderOrder;
+      this.root.add(mesh);
+
+      // Sparse ultra-matte dark moss grass tufts placed accurately along this rotated shape's outer rim
+      if (gCfg.enabled) {
+        const count =
+          gCfg.countMin +
+          (hashTile2D(patch.id, 11, 701) % (gCfg.countMax - gCfg.countMin + 1));
+        const rx = patch.radius * patch.aspectX;
+        const rz = patch.radius * patch.aspectZ;
+        const cosR = Math.cos(patch.rotationY);
+        const sinR = Math.sin(patch.rotationY);
+        for (let g = 0; g < count; g++) {
+          const hA = hashTile2D(patch.id * 19 + g, 3, 701) / 0xffffffff;
+          const hB = hashTile2D(patch.id * 19 + g, 7, 701) / 0xffffffff;
+          const hC = hashTile2D(patch.id * 19 + g, 13, 701) / 0xffffffff;
+          const theta = (g / count) * Math.PI * 2 + (hA - 0.5) * 0.7;
+          const radMul = 0.96 + hB * 0.14;
+          const lx = Math.cos(theta) * rx * radMul;
+          const lz = Math.sin(theta) * rz * radMul;
+          const wx = patch.x + lx * cosR + lz * sinR;
+          const wz = patch.z - lx * sinR + lz * cosR;
+          const sc = gCfg.scaleMin + hC * (gCfg.scaleMax - gCfg.scaleMin);
+
+          dummy.position.set(wx, 0.0, wz);
+          dummy.rotation.set(0, hA * Math.PI * 2, 0);
+          dummy.scale.set(sc * 1.1, sc, sc * 1.1);
+          dummy.updateMatrix();
+          grassMatrices.push(dummy.matrix.clone());
+
+          const shade = 0.86 + hB * 0.16;
+          tmpCol.setRGB(shade, shade, shade);
+          grassColors.push(tmpCol.clone());
+        }
+      }
+    }
+
+    // Instanced ultra-matte dark moss grass tufts (zero specular glare!)
+    if (grassMatrices.length > 0) {
+      const grassGeo = createLowPolyGrassTuftGeometry(
+        gCfg.baseColorHex,
+        gCfg.tipColorHex,
+        67
+      );
+      const grassMat = new THREE.MeshLambertMaterial({
+        color: 0xffffff,
+        vertexColors: true,
+        side: THREE.DoubleSide,
+      });
+      const grassInst = new THREE.InstancedMesh(grassGeo, grassMat, grassMatrices.length);
+      for (let i = 0; i < grassMatrices.length; i++) {
+        grassInst.setMatrixAt(i, grassMatrices[i]);
+        grassInst.setColorAt(i, grassColors[i]);
+      }
+      grassInst.instanceMatrix.needsUpdate = true;
+      if (grassInst.instanceColor) grassInst.instanceColor.needsUpdate = true;
+      grassInst.receiveShadow = true;
+      grassInst.castShadow = false;
+      grassInst.frustumCulled = false;
+      this.disposables.push(grassGeo, grassMat, grassInst);
+      this.root.add(grassInst);
+    }
+  }
+
   private buildJungleEnvironment(
     logic: MapEnvironmentLogic,
     obstacles: readonly MapObstacleLogic[]
   ): void {
     const vfx = GAME_CONFIG.mapEnvironment['rung-ram'].vfx;
 
-    // 1. Soft feathered organic mud floor decals at exact Logic coordinates
+    // 1. Matte-damp 2.5D recessed earthy mud pits at exact Logic slowdown coordinates
     if (logic.mudPatches.length > 0) {
-      const mudTex = createOrganicMudTexture();
-      const mudGeo = new THREE.PlaneGeometry(2, 2);
-      mudGeo.rotateX(-Math.PI / 2);
-      const mudMat = new THREE.MeshBasicMaterial({
-        map: mudTex,
-        transparent: true,
-        opacity: 0.9,
-        depthWrite: false,
-        polygonOffset: true,
-        polygonOffsetFactor: -1,
-      });
-      this.disposables.push(mudTex, mudGeo, mudMat);
-
-      for (let i = 0; i < logic.mudPatches.length; i++) {
-        const patch = logic.mudPatches[i];
-        const mesh = new THREE.Mesh(mudGeo, mudMat);
-        mesh.position.set(patch.x, 0.025, patch.z);
-        mesh.rotation.y = patch.rotationY;
-        mesh.scale.set(
-          patch.radius * patch.aspectX,
-          1,
-          patch.radius * patch.aspectZ
-        );
-        mesh.renderOrder = 1;
-        this.root.add(mesh);
-      }
+      this.buildJungleRecessedMudPits(logic.mudPatches);
     }
 
     // 2. Vivid white-core neon yellow-green firefly glow texture (`AdditiveBlending`)
@@ -2636,6 +3024,15 @@ export class MapEnvironmentVisual {
     this.meteorTrailOuterGeo = null;
     this.meteorTrailInnerGeo = null;
 
+    if (this.lunarCratersVfx) {
+      this.lunarCratersVfx.dispose();
+      this.lunarCratersVfx = null;
+    }
+    if (this.obstacleDressing) {
+      this.obstacleDressing.dispose();
+      this.obstacleDressing = null;
+    }
+
     if (this.scene) {
       this.scene.remove(this.root);
       if (this.scene.fog === this.desertFog) {
@@ -2646,7 +3043,7 @@ export class MapEnvironmentVisual {
       this.root.remove(this.root.children[0]);
     }
     for (let i = 0; i < this.disposables.length; i++) {
-      this.disposables[i].dispose();
+      safeDisposeResource(this.disposables[i]);
     }
     this.disposables.length = 0;
     this.groundInstancedMeshes = [];

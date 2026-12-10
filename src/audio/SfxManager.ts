@@ -135,7 +135,7 @@ export class SfxManager {
   private gestureListenersAttached = false;
   private disposed = false;
 
-  constructor(settingsManager: SettingsManager) {
+  constructor(settingsManager: SettingsManager, autoPreload = true) {
     this.audioSettings = settingsManager.getSettings().audio;
     this.unsubSettings = settingsManager.onChange((settings) => {
       this.audioSettings = { ...settings.audio };
@@ -165,8 +165,31 @@ export class SfxManager {
       window.addEventListener('focus', this.onWindowFocusBound);
     }
 
-    // Begin non-blocking parallel MP3 fetch right at startup (zero splash stall)
-    void this.preloadAllSamples();
+    // Optional immediate non-blocking MP3 fetch (disabled when BootLoadingUI + AssetManager drives Phase 3 preload)
+    if (autoPreload) {
+      void this.preloadAllSamples();
+    }
+  }
+
+  /**
+   * Injects raw binary MP3 ArrayBuffers preloaded centrally by `AssetManager` during Boot Loading
+   * so SFX files are fetched strictly ONCE across the entire session (respecting browser Autoplay Policy).
+   */
+  public hydratePreloadedSamples(
+    samples: ReadonlyMap<SfxSampleKey, ArrayBuffer>
+  ): void {
+    if (this.disposed) {
+      return;
+    }
+    this.preloadStarted = true;
+    samples.forEach((bytes, key) => {
+      if (!this.rawSampleBytes.has(key)) {
+        this.rawSampleBytes.set(key, bytes);
+      }
+      if (this.ctx && !this.sampleBuffers.has(key) && !this.decodingKeys.has(key)) {
+        void this.decodeAndCacheSample(this.ctx, key, bytes);
+      }
+    });
   }
 
   /**

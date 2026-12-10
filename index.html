@@ -10,8 +10,63 @@
       href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800;900&family=Big+Shoulders+Stencil:opsz,wght@10..72,700;10..72,800;10..72,900&family=Chakra+Petch:wght@500;600;700&display=swap"
       rel="stylesheet"
     />
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        background: #070a0f;
+        overflow: hidden;
+      }
+      #boot-loading-root {
+        position: fixed;
+        inset: 0;
+        z-index: 10300;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: #070a0f;
+        color: #f1f5f9;
+        user-select: none;
+        overflow: hidden;
+      }
+    </style>
   </head>
   <body>
+    <div id="boot-loading-root" class="lds-overlay boot-lds-overlay" role="status" aria-live="polite">
+      <div class="lds-grid-bg" aria-hidden="true"></div>
+      <span class="lds-corner lds-corner-tl" aria-hidden="true"></span>
+      <span class="lds-corner lds-corner-tr" aria-hidden="true"></span>
+      <span class="lds-corner lds-corner-bl" aria-hidden="true"></span>
+      <span class="lds-corner lds-corner-br" aria-hidden="true"></span>
+
+      <div class="lds-panel-shell">
+        <div class="lds-panel-body">
+          <span class="lds-panel-accent" aria-hidden="true"></span>
+
+          <div class="lds-header">
+            <div class="lds-title-group">
+              <span class="lds-eyebrow" data-boot="eyebrow">LT-07 // GIAO THỨC NẠP TRƯỚC TÀI NGUYÊN</span>
+              <h2 class="lds-title" data-boot="title">KHỞI ĐỘNG HỆ THỐNG // ASTERION</h2>
+            </div>
+            <span class="lds-stage-badge" data-boot="badge">BOOT</span>
+          </div>
+
+          <div class="lds-rule" aria-hidden="true"></div>
+
+          <div class="lds-bar-row">
+            <div class="lds-segments-track" data-boot="track"></div>
+            <span class="lds-pct" data-boot="pct">0%</span>
+          </div>
+
+          <div class="lds-footer">
+            <span class="lds-status-dot" aria-hidden="true"></span>
+            <div class="lds-status" data-boot="status">Đang nạp mô hình 3D &amp; đơn vị chiến đấu...</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <div id="app"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>

@@ -28,8 +28,19 @@ import {
   type MeteorImpactEvent,
 } from '../logic/MapEnvironmentLogic';
 import { AssetLoader } from '../utils/AssetLoader';
+import {
+  AssetManager,
+  yieldAnimationFrame,
+  type ProceduralWarmupEntry,
+} from './AssetManager';
 import { LevelVisual } from '../world/LevelVisual';
-import { MapEnvironmentVisual } from '../world/MapEnvironmentVisual';
+import {
+  MapEnvironmentVisual,
+  createCachedMudArchetypeTexture,
+} from '../world/MapEnvironmentVisual';
+import { createContactAoTexture } from '../world/ObstacleDressingBuilder';
+import { createPauseRadialAlphaTexture } from '../world/PauseMapBackdropVisual';
+import { MapPreviewDiorama } from '../world/MapPreviewDiorama';
 import { GarageVisual } from '../world/GarageVisual';
 import { MainMenuVisual } from '../world/MainMenuVisual';
 import { PauseVisual } from '../world/PauseVisual';
@@ -71,7 +82,11 @@ import { DashJetThrusterVfx } from '../vfx/DashJetThrusterVfx';
 import { MissileLaunchVfx } from '../vfx/MissileLaunchVfx';
 import { MuzzleFlashVfx } from '../vfx/MuzzleFlashVfx';
 import { TankTrackMarksVfx } from '../vfx/TankTrackMarksVfx';
-import { TrackDustVfx } from '../vfx/TrackDustVfx';
+import {
+  TrackDustVfx,
+  buildCachedDustPlumeAtlasTexture,
+  buildCachedGritShardsAtlasTexture,
+} from '../vfx/TrackDustVfx';
 import { ScorchMarksVfx } from '../vfx/ScorchMarksVfx';
 import { ObstacleDebrisVfx } from '../vfx/ObstacleDebrisVfx';
 import { WheelSmokeVfx } from '../vfx/WheelSmokeVfx';
@@ -132,6 +147,7 @@ import {
 } from '../ui/MatchEndUI';
 import { TitleScreenUI } from '../ui/TitleScreenUI';
 import { DialogueUI, type DialogueOpenOptions } from '../ui/DialogueUI';
+import { BootLoadingUI } from '../ui/BootLoadingUI';
 import { LoadingScreenUI } from '../ui/LoadingScreenUI';
 import { OutcomeBannerUI } from '../ui/OutcomeBannerUI';
 import {
@@ -144,6 +160,7 @@ import { DoorTransition } from '../ui/DoorTransition';
 import { DebugPanel, type DebugBranchCode } from '../ui/DebugPanel';
 
 export type GameState =
+  | 'BOOT'
   | 'TITLE'
   | 'MENU'
   | 'GARAGE'
@@ -204,6 +221,7 @@ export class GameEngine {
   private readonly campaignProgress: CampaignProgressManager;
   private readonly onboarding: OnboardingManager;
   private readonly inputManager: InputManager;
+  private readonly assetManager: AssetManager;
   private readonly assetLoader: AssetLoader;
   private readonly levelVisual: LevelVisual;
   private readonly mapEnvironmentLogic = new MapEnvironmentLogic();
@@ -223,12 +241,14 @@ export class GameEngine {
   private garageVisual: GarageVisual | null = null;
   private pauseVisual: PauseVisual | null = null;
   private matchEndVisual: MatchEndVisual | null = null;
+  private mapPreviewDiorama: MapPreviewDiorama | null = null;
   private readonly garageUI: GarageUI;
   private readonly mapSelectUI: MapSelectUI;
   private readonly stageSelectUI: StageSelectUI;
   private readonly matchEndUI: MatchEndUI;
   private readonly titleScreenUI: TitleScreenUI;
   private readonly dialogueUI: DialogueUI;
+  private readonly bootLoadingUI: BootLoadingUI;
   private readonly loadingScreenUI: LoadingScreenUI;
   private readonly outcomeBannerUI: OutcomeBannerUI;
   private readonly screenTransition: ScreenTransitionOverlay;
@@ -266,7 +286,7 @@ export class GameEngine {
   private fadingCorpses: FadingCorpse[] = [];
   private readonly electricShieldTargets: LightningTargetXZ[] = [];
 
-  private state: GameState = 'TITLE';
+  private state: GameState = 'BOOT';
   private selectedMapId: MapId = GAME_CONFIG.mapSelect.defaultMapId;
   private selectedStageId: StageId = GAME_CONFIG.stageSelect.defaultStageId;
   private stageSlideTransitioning = false;
@@ -326,6 +346,9 @@ export class GameEngine {
   constructor(container: HTMLElement) {
     this.container = container;
 
+    // 0. Hydrate/mount Global Boot Loading UI IMMEDIATELY before anything else paints
+    this.bootLoadingUI = new BootLoadingUI(container);
+
     // 1. Scene
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(GAME_CONFIG.world.backgroundColor);
@@ -361,14 +384,15 @@ export class GameEngine {
     roomEnv.dispose();
     pmrem.dispose();
 
-    // 4. Systems & World
+    // 4. Systems & World (Single centralized AssetManager & Boot-driven SFX preload)
     this.settingsManager = new SettingsManager();
     this.bgm = new BgmManager(this.settingsManager);
-    this.sfx = new SfxManager(this.settingsManager);
+    this.sfx = new SfxManager(this.settingsManager, false);
     this.campaignProgress = new CampaignProgressManager();
     this.onboarding = new OnboardingManager();
     this.inputManager = new InputManager(this.settingsManager);
-    this.assetLoader = new AssetLoader();
+    this.assetManager = AssetManager.getInstance();
+    this.assetLoader = this.assetManager.loader;
     this.levelVisual = new LevelVisual(this.scene);
     this.tankTrackMarksVfx = new TankTrackMarksVfx();
     this.scene.add(this.tankTrackMarksVfx.root);
@@ -399,6 +423,7 @@ export class GameEngine {
       onResumeGame: () => this.resumeGame(),
       onTogglePause: () => this.togglePause(),
       onReturnToMenu: () => this.enterMainMenu(),
+      onReturnToTitle: () => this.enterTitleScreen(),
       onExitGame: () => this.exitGame(),
       onSelectUpgrade: (choiceId) => this.handleSelectUpgrade(choiceId),
       onRollUpgradeSlot: (slotIndex, currentCardIds) =>
@@ -489,14 +514,13 @@ export class GameEngine {
       canHandleInput: () => !this.isAnyTransitioning && !this.dialogueUI.isOpen,
     });
 
-    // Start in TITLE / SPLASH screen before MENU (hiding HUD overlays cleanly underneath)
+    // Keep all overlays hidden underneath BootLoadingUI until 100% preload completes
     this.hud.hideAllOverlays();
     this.titleScreenUI = new TitleScreenUI(container, () => {
       if (this.state === 'TITLE') {
         this.enterMainMenu();
       }
     });
-    this.titleScreenUI.show();
 
     this.debugPanel = GAME_CONFIG.ENABLE_DEBUG_PANEL
       ? new DebugPanel(container, {
@@ -571,12 +595,62 @@ export class GameEngine {
   }
 
   /**
-   * Preloads configured .glb assets (falling back seamlessly to greybox meshes),
-   * initializes the scene in MENU state, and begins the render loop.
+   * 5-Stage Global Boot Preload Pipeline (`0% -> 100%` before revealing Main Menu):
+   * 1. `0% - 35%`: Preload all `.glb` 3D models (Player, Enemies, Bosses, 3 Maps & all Props)
+   * 2. `35% - 60%`: Preload 2D portraits/UI textures & pre-bake shared Procedural CanvasTextures
+   * 3. `60% - 75%`: Preload all 10+ SFX binary ArrayBuffers & initiate BGM preloading
+   * 4. `75% - 95%`: Build Garage/Menu/Pause/Dioramas, upload VRAM textures, compile Shaders & pre-warm pools
+   * 5. `95% - 100%`: Reveal 100%-ready Main Menu with smooth fade-out from BootLoadingUI
    */
   public async start(): Promise<void> {
-    await this.assetLoader.preloadAll();
+    // Phase 1 (0% -> 35%): All 3D models (entities, obstacles, 3 terrains)
+    this.bootLoadingUI.setPhaseProgress('models', 0);
+    await this.assetManager.preloadAll3DModels((p) => {
+      this.bootLoadingUI.setPhaseProgress('models', p);
+    });
+    if (this.isDisposed) return;
 
+    // Phase 2 (35% -> 60%): Portraits, UI textures & shared Procedural CanvasTextures
+    this.bootLoadingUI.setPhaseProgress('textures', 0);
+    const proceduralWarmupEntries: ProceduralWarmupEntry[] = [
+      { key: 'dust:plume-atlas', build: () => buildCachedDustPlumeAtlasTexture() },
+      { key: 'dust:grit-atlas', build: () => buildCachedGritShardsAtlasTexture() },
+      { key: 'pause:radial-alpha', build: () => createPauseRadialAlphaTexture() },
+      { key: 'contact:ao', build: () => createContactAoTexture() },
+      {
+        key: 'mud:organic_pool',
+        build: () => createCachedMudArchetypeTexture('organic_pool'),
+      },
+      {
+        key: 'mud:elongated_trench',
+        build: () => createCachedMudArchetypeTexture('elongated_trench'),
+      },
+      {
+        key: 'mud:kidney_bog',
+        build: () => createCachedMudArchetypeTexture('kidney_bog'),
+      },
+      {
+        key: 'mud:twin_lobe',
+        build: () => createCachedMudArchetypeTexture('twin_lobe'),
+      },
+    ];
+    await this.assetManager.preloadTexturesAndProceduralAssets(
+      proceduralWarmupEntries,
+      (p) => {
+        this.bootLoadingUI.setPhaseProgress('textures', p);
+      }
+    );
+    if (this.isDisposed) return;
+
+    // Phase 3 (60% -> 75%): Binary SFX ArrayBuffers & BGM track preloading
+    this.bootLoadingUI.setPhaseProgress('audio', 0);
+    await this.assetManager.preloadAudioAssets(this.sfx, this.bgm, (p) => {
+      this.bootLoadingUI.setPhaseProgress('audio', p);
+    });
+    if (this.isDisposed) return;
+
+    // Phase 4 (75% -> 95%): Build 3D showcase scenes, pre-render 3 Map Dioramas & GPU Shader Warmup
+    this.bootLoadingUI.setPhaseProgress('warmup', 0.05);
     const selectedColor = this.settingsManager.getSelectedTankColor();
     this.playerVisual = new PlayerVisual(
       this.assetLoader,
@@ -584,6 +658,8 @@ export class GameEngine {
       selectedColor
     );
     this.scene.add(this.playerVisual.root);
+    await yieldAnimationFrame();
+    if (this.isDisposed) return;
 
     const width = this.container.clientWidth || window.innerWidth;
     const height = this.container.clientHeight || window.innerHeight;
@@ -612,16 +688,62 @@ export class GameEngine {
       this.envRenderTarget.texture,
       selectedColor
     );
+    this.mapPreviewDiorama = new MapPreviewDiorama(
+      this.assetLoader,
+      this.mapSelectUI.getDioramaCanvases()
+    );
+    this.bootLoadingUI.setPhaseProgress('warmup', 0.25);
+    await yieldAnimationFrame();
+    if (this.isDisposed) return;
 
-    if (this.state === 'GARAGE') {
-      this.activateGarageShowroom();
-    } else if (this.state === 'MENU') {
-      this.applyMainMenuState();
-    } else if (this.state === 'TITLE') {
-      this.snapCameraTo(0, 0);
-      this.playerVisual.syncFromLogic(this.playerLogic, 0);
-      this.levelVisual.followTarget(0, 0);
+    // 4A. Pre-build, compile & paint Frame 1 of all 3 Map Preview 3D Dioramas (0ms wait on Map Select!)
+    await this.mapPreviewDiorama.prebuildAndWarmup();
+    this.bootLoadingUI.setPhaseProgress('warmup', 0.52);
+    if (this.isDisposed) return;
+
+    // 4B. Pre-upload cached textures to main WebGLRenderer VRAM in gentle non-blocking chunks
+    const cachedTextures = this.assetManager.getAllCachedTexturesForGpuWarmup();
+    const texBatchSize = 6;
+    for (let i = 0; i < cachedTextures.length; i += texBatchSize) {
+      if (this.isDisposed) return;
+      const end = Math.min(cachedTextures.length, i + texBatchSize);
+      for (let t = i; t < end; t++) {
+        this.renderer.initTexture(cachedTextures[t]);
+      }
+      this.bootLoadingUI.setPhaseProgress(
+        'warmup',
+        0.52 + (end / Math.max(1, cachedTextures.length)) * 0.2
+      );
+      await yieldAnimationFrame();
     }
+    if (this.isDisposed) return;
+
+    // 4C. Pre-compile shaders for Main Menu, Garage, Pause, and Gameplay + pre-warm combat object pools
+    await this.mainMenuVisual.warmupShaders(this.renderer);
+    await yieldAnimationFrame();
+    if (this.isDisposed) return;
+
+    await this.garageVisual.warmupShaders(this.renderer);
+    await yieldAnimationFrame();
+    if (this.isDisposed) return;
+
+    await this.pauseVisual.warmupShaders(this.renderer);
+    await yieldAnimationFrame();
+    if (this.isDisposed) return;
+
+    this.bootLoadingUI.setPhaseProgress('warmup', 0.85);
+    await this.warmupCombatShadersAndPools();
+    this.bootLoadingUI.setPhaseProgress('warmup', 1.0);
+    await yieldAnimationFrame();
+    if (this.isDisposed) return;
+
+    // Phase 5 (95% -> 100%): Prepare Title Screen (Logo + "NHẤN NÚT BẤT KỲ") underneath, start RAF loop, then fade out boot screen
+    this.bootLoadingUI.setPhaseProgress('ready', 1.0);
+    this.state = 'TITLE';
+    this.snapCameraTo(0, 0);
+    this.playerVisual.syncFromLogic(this.playerLogic, 0);
+    this.levelVisual.followTarget(0, 0);
+    this.titleScreenUI.show();
 
     this.lastFrameTime = performance.now();
     const tick = (now: number): void => {
@@ -648,6 +770,74 @@ export class GameEngine {
       }
     };
     this.rafId = requestAnimationFrame(tick);
+
+    await this.bootLoadingUI.finish();
+  }
+
+  /**
+   * Compiles combat shader programs upfront (`PlayerVisual` + headlights + `TrackDustVfx` +
+   * `TankTrackMarksVfx` + `ScorchMarksVfx` + enemies + projectiles + explosions + EXP orbs)
+   * using lightweight offscreen temporary meshes that are detached immediately after compile.
+   */
+  private async warmupCombatShadersAndPools(): Promise<void> {
+    const warmupGroup = new THREE.Group();
+    warmupGroup.position.set(0, -120, 0);
+
+    const tmpEnemy = new EnemyVisual(this.assetLoader);
+    const tmpRanged = new RangedEnemyVisual(this.assetLoader);
+    const tmpCharger = new ChargerEnemyVisual(this.assetLoader);
+    const tmpProj = new ProjectileVisual(this.assetLoader, false);
+    const tmpRapidProj = new ProjectileVisual(this.assetLoader, true);
+    const tmpEProj = new EnemyProjectileVisual(this.assetLoader);
+    const tmpOrb = new ExpOrbVisual(this.assetLoader, 'normal');
+    const tmpPurpleOrb = new ExpOrbVisual(this.assetLoader, 'purple');
+    const tmpExplosion = spawnStylizedExplosion({ x: 0, y: 0, z: 0 }, 1, warmupGroup);
+
+    // Include one matte mud plane so Jungle's Lambert mud shader compiles upfront
+    const mudGeo = new THREE.PlaneGeometry(1, 1);
+    const mudTex = this.assetManager.getProceduralTexture('mud:organic_pool');
+    const mudMat = new THREE.MeshLambertMaterial({
+      map: mudTex,
+      transparent: true,
+      depthWrite: false,
+    });
+    const mudMesh = new THREE.Mesh(mudGeo, mudMat);
+
+    warmupGroup.add(
+      tmpEnemy.root,
+      tmpRanged.root,
+      tmpCharger.root,
+      tmpProj.root,
+      tmpRapidProj.root,
+      tmpEProj.root,
+      tmpOrb.root,
+      tmpPurpleOrb.root,
+      mudMesh
+    );
+    this.scene.add(warmupGroup);
+
+    // Pre-sync player visual & pooled track dust so their instanced/shader buffers are initialized
+    this.playerVisual.syncFromLogic(this.playerLogic, 0);
+    this.snapCameraTo(0, 0);
+
+    if (typeof this.renderer.compileAsync === 'function') {
+      await this.renderer.compileAsync(this.scene, this.camera);
+    } else {
+      this.renderer.compile(this.scene, this.camera);
+    }
+
+    this.scene.remove(warmupGroup);
+    tmpEnemy.dispose();
+    tmpRanged.dispose();
+    tmpCharger.dispose();
+    tmpProj.dispose();
+    tmpRapidProj.dispose();
+    tmpEProj.dispose();
+    tmpOrb.dispose();
+    tmpPurpleOrb.dispose();
+    tmpExplosion.dispose();
+    mudGeo.dispose();
+    mudMat.dispose();
   }
 
   private handleSelectTankColor(colorId: TankColorId): void {
@@ -715,6 +905,7 @@ export class GameEngine {
 
   private get isAnyTransitioning(): boolean {
     return (
+      this.bootLoadingUI.isActive ||
       this.screenTransition.isTransitioning ||
       this.doorTransition.isTransitioning ||
       this.stageSlideTransitioning ||
@@ -897,6 +1088,7 @@ export class GameEngine {
     this.pauseVisual?.setActive(false);
     this.matchEndVisual?.setActive(false);
     this.mapSelectUI.setVisible(false);
+    this.mapPreviewDiorama?.stop();
     this.stageSelectUI.setVisible(false);
     this.matchEndUI.hide();
     this.clearSimulationEntities();
@@ -961,6 +1153,7 @@ export class GameEngine {
     );
     this.mapSelectUI.setSelectedMap(this.selectedMapId);
     this.mapSelectUI.setVisible(true);
+    this.mapPreviewDiorama?.start();
     this.bgm.playMenuFlowBgm({ duckMode: 'none' });
   }
 
@@ -977,6 +1170,7 @@ export class GameEngine {
     this.inputManager.clear();
 
     this.mapSelectUI.slideOutToBottom(() => {
+      this.mapPreviewDiorama?.stop();
       this.state = 'STAGE_SELECT';
       this.bgm.playMenuFlowBgm({ duckMode: 'none' });
       this.stageSelectUI.slideInFromBottom(mapId, this.selectedStageId, () => {
@@ -1005,6 +1199,7 @@ export class GameEngine {
         this.campaignProgress.getMapClearedCount(id)
       );
       this.mapSelectUI.setSelectedMap(this.selectedMapId);
+      this.mapPreviewDiorama?.start();
       this.mapSelectUI.slideInFromBottom(() => {
         this.stageSlideTransitioning = false;
         this.maybeTriggerMapSelectOnboarding();
@@ -1041,7 +1236,17 @@ export class GameEngine {
         if (this.isDisposed) {
           return;
         }
+        this.loadingScreenUI.setProgress(0.62, 'assets');
+        await yieldAnimationFrame();
+        if (this.isDisposed) {
+          return;
+        }
         this.applyStartNewGameState(true);
+        this.loadingScreenUI.setProgress(0.95, 'weapons');
+        await yieldAnimationFrame();
+        if (this.isDisposed) {
+          return;
+        }
         await this.loadingScreenUI.finish();
         if (this.isDisposed) {
           return;
@@ -1074,6 +1279,7 @@ export class GameEngine {
     this.restoreFullViewport();
     this.garageUI.setVisible(false);
     this.mapSelectUI.setVisible(false);
+    this.mapPreviewDiorama?.stop();
     this.stageSelectUI.setVisible(false);
     this.matchEndUI.hide();
 
@@ -1112,7 +1318,8 @@ export class GameEngine {
       this.scene,
       this.mapObstacles,
       this.assetLoader.getMapTerrainTemplate(this.selectedMapId),
-      this.renderer.capabilities.getMaxAnisotropy()
+      this.renderer.capabilities.getMaxAnisotropy(),
+      this.assetLoader
     );
     const initialEnv = this.mapEnvironmentLogic.update(
       0,
@@ -1180,6 +1387,7 @@ export class GameEngine {
     this.restoreFullViewport();
     this.garageUI.setVisible(false);
     this.mapSelectUI.setVisible(false);
+    this.mapPreviewDiorama?.stop();
     this.stageSelectUI.setVisible(false);
     this.matchEndUI.hide();
 
@@ -1212,6 +1420,29 @@ export class GameEngine {
     });
   }
 
+  /** Returns cleanly from Main Menu (`MENU`) back to the Logo + "NHẤN NÚT BẤT KỲ" Title Screen (`TITLE`) */
+  public enterTitleScreen(): void {
+    if (this.isAnyTransitioning || this.dialogueUI.isOpen || this.state !== 'MENU') {
+      return;
+    }
+    this.inputManager.clear();
+    this.outcomeBannerUI.cancel();
+    this.bgm.stop(GAME_CONFIG.audioEngine.bgm.fadeOutSec);
+    this.sfx.fadeOutOutcomeSamples(0.25);
+    this.sfx.playMenuTransitionFade();
+    this.screenTransition.playBlackFade(() => {
+      this.mainMenuVisual?.setActive(false);
+      this.garageVisual?.setActive(false);
+      this.pauseVisual?.setActive(false);
+      this.matchEndVisual?.setActive(false);
+      this.mapPreviewDiorama?.stop();
+      this.hud.hideAllOverlays();
+      this.debugPanel?.setVisible(false);
+      this.state = 'TITLE';
+      this.titleScreenUI.show();
+    });
+  }
+
   public togglePause(): void {
     if (this.isAnyTransitioning || this.dialogueUI.isOpen) {
       return;
@@ -1232,6 +1463,11 @@ export class GameEngine {
       return;
     }
 
+    if (this.state === 'MENU') {
+      this.enterTitleScreen();
+      return;
+    }
+
     if (this.state === 'PLAYING') {
       this.inputManager.clear();
       this.bgm.setDuckMode('pause');
@@ -1243,7 +1479,7 @@ export class GameEngine {
     } else if (this.state === 'PAUSED') {
       this.resumeGame();
     }
-    // Intentionally ignore Pause shortcut during UPGRADE, MENU, GAME_OVER, EXITED
+    // Intentionally ignore Pause shortcut during UPGRADE, GAME_OVER, EXITED
   }
 
   private applyPauseState(): void {
@@ -1255,6 +1491,11 @@ export class GameEngine {
     this.pauseVisual?.syncPlayerState(
       selectedColor,
       this.playerLogic.unlockedModules
+    );
+    this.pauseVisual?.syncMapEnvironment(
+      this.selectedMapId,
+      this.assetLoader.getMapTerrainTemplate(this.selectedMapId),
+      this.renderer.capabilities.getMaxAnisotropy()
     );
     this.pauseVisual?.setActive(
       true,
@@ -1328,17 +1569,13 @@ export class GameEngine {
     this.mainMenuVisual?.setActive(false);
     this.bgm.stop(0.1);
     this.sfx.stopAllLoops();
-    try {
-      window.close();
-    } catch {
-      // Browser security may block window.close(); show clean exit screen regardless
-    }
     this.garageVisual?.setActive(false);
     this.pauseVisual?.setActive(false);
     this.matchEndVisual?.setActive(false);
     this.restoreFullViewport();
     this.garageUI.setVisible(false);
     this.mapSelectUI.setVisible(false);
+    this.mapPreviewDiorama?.stop();
     this.stageSelectUI.setVisible(false);
     this.matchEndUI.hide();
     this.clearSimulationEntities();
@@ -1677,6 +1914,10 @@ export class GameEngine {
   }
 
   private update(dt: number): void {
+    if (this.state === 'BOOT') {
+      return;
+    }
+
     if (this.state === 'MENU') {
       this.mainMenuVisual?.update(dt);
       return;
@@ -4709,6 +4950,15 @@ export class GameEngine {
   }
 
   private render(): void {
+    // Exclusive per-state rendering: 0% main-scene GPU cost when covered by Boot / Title / Map Select / Stage Select
+    if (
+      this.state === 'BOOT' ||
+      this.state === 'TITLE' ||
+      this.state === 'MAP_SELECT' ||
+      this.state === 'STAGE_SELECT'
+    ) {
+      return;
+    }
     if (this.state === 'MENU' && this.mainMenuVisual) {
       this.mainMenuVisual.render(this.renderer);
       return;
@@ -4773,6 +5023,7 @@ export class GameEngine {
     this.inputManager.dispose();
     this.titleScreenUI.dispose();
     this.dialogueUI.dispose();
+    this.bootLoadingUI.dispose();
     this.loadingScreenUI.dispose();
     this.outcomeBannerUI.dispose();
     this.screenTransition.dispose();
@@ -4780,6 +5031,7 @@ export class GameEngine {
     this.debugPanel?.dispose();
     this.garageUI.dispose();
     this.mapSelectUI.dispose();
+    this.mapPreviewDiorama?.dispose();
     this.stageSelectUI.dispose();
     this.matchEndUI.dispose();
     this.mainMenuVisual?.dispose();

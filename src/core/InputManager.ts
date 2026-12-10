@@ -126,7 +126,7 @@ export class InputManager {
       const dashCode = this.settingsManager.getKeyCode('dash');
       const activeSkillCode = this.settingsManager.getKeyCode('activeSkill');
 
-      if (code === pauseCode) {
+      if (code === pauseCode || code === 'Escape') {
         for (const listener of this.pauseListeners) {
           listener();
         }

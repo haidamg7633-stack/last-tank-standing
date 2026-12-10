@@ -69,6 +69,7 @@ export interface HUDCallbacks {
   onResumeGame: () => void;
   onTogglePause: () => void;
   onReturnToMenu: () => void;
+  onReturnToTitle?: () => void;
   onExitGame: () => void;
   onSelectUpgrade: (choiceId: UpgradeCardId) => void;
   onRollUpgradeSlot?: (
@@ -1070,8 +1071,8 @@ export class HUD {
       case 'Escape':
         event.preventDefault();
         event.stopPropagation();
-        this.setMainMenuFocus(3);
-        this.executeMainMenuAction(3);
+        event.stopImmediatePropagation();
+        this.callbacks.onReturnToTitle?.();
         break;
       default:
         break;

@@ -1,5 +1,9 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import {
+  GLTFLoader,
+  type GLTFLoaderPlugin,
+  type GLTFParser,
+} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {
   ASSETS_MANIFEST,
   MAP_OBSTACLES_MANIFEST,
@@ -39,6 +43,140 @@ interface RawBoxMetrics {
 const MODULE_PREFIX_RE = /^(atk|def|spd)-0[123]/i;
 const COLOR_PREFIX_RE = /^m-/i;
 
+const GLTF_MAG_FILTERS: Record<number, THREE.MagnificationTextureFilter> = {
+  9728: THREE.NearestFilter,
+  9729: THREE.LinearFilter,
+};
+
+const GLTF_MIN_FILTERS: Record<number, THREE.MinificationTextureFilter> = {
+  9728: THREE.NearestFilter,
+  9729: THREE.LinearFilter,
+  9984: THREE.NearestMipmapNearestFilter,
+  9985: THREE.LinearMipmapNearestFilter,
+  9986: THREE.NearestMipmapLinearFilter,
+  9987: THREE.LinearMipmapLinearFilter,
+};
+
+const GLTF_WRAPPINGS: Record<number, THREE.Wrapping> = {
+  33071: THREE.ClampToEdgeWrapping,
+  33648: THREE.MirroredRepeatWrapping,
+  10497: THREE.RepeatWrapping,
+};
+
+async function decodeEmbeddedImageBlob(
+  blob: Blob
+): Promise<ImageBitmap | HTMLImageElement> {
+  if (typeof createImageBitmap === 'function') {
+    try {
+      return await createImageBitmap(blob, {
+        premultiplyAlpha: 'none',
+        colorSpaceConversion: 'none',
+      });
+    } catch {
+      // Fall through to HTMLImageElement decoder below
+    }
+  }
+
+  return await new Promise<HTMLImageElement>((resolve, reject) => {
+    const objectUrl = URL.createObjectURL(blob);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(objectUrl);
+      resolve(img);
+    };
+    img.onerror = (err) => {
+      URL.revokeObjectURL(objectUrl);
+      reject(err);
+    };
+    img.src = objectUrl;
+  });
+}
+
+/**
+ * Custom GLTFLoader plugin that decodes embedded binary GLB image bufferViews directly via
+ * `createImageBitmap(blob)` (with `HTMLImageElement` fallback), completely bypassing Three.js
+ * `ImageBitmapLoader`'s redundant `URL.createObjectURL` -> `fetch(blob:...)` roundtrip which
+ * intermittently fails with `TypeError: Failed to fetch` in Chromium on large (>10MB) PNGs
+ * such as `samac-v2.glb` (`Image_0` 11.6MB, `Normal` 24.4MB).
+ */
+function createDirectBufferImagePlugin(parser: GLTFParser): GLTFLoaderPlugin {
+  const sourceTextureCache = new Map<number, Promise<THREE.Texture>>();
+
+  return {
+    name: 'DIRECT_BUFFER_IMAGE_DECODER',
+    loadTexture(textureIndex: number): Promise<THREE.Texture> | null {
+      const json = parser.json;
+      const textureDef = json.textures?.[textureIndex];
+      if (!textureDef || textureDef.source === undefined) {
+        return null;
+      }
+      if (
+        textureDef.extensions &&
+        (textureDef.extensions.KHR_texture_basisu ||
+          textureDef.extensions.EXT_texture_webp ||
+          textureDef.extensions.EXT_texture_avif)
+      ) {
+        return null;
+      }
+
+      const sourceIndex: number = textureDef.source;
+      const sourceDef = json.images?.[sourceIndex];
+      if (!sourceDef || sourceDef.bufferView === undefined) {
+        return null;
+      }
+
+      let basePromise = sourceTextureCache.get(sourceIndex);
+      if (!basePromise) {
+        basePromise = (
+          parser.getDependency('bufferView', sourceDef.bufferView) as Promise<ArrayBuffer>
+        ).then(async (bufferView) => {
+          const blob = new Blob([bufferView], {
+            type: sourceDef.mimeType || 'image/png',
+          });
+          const decoded = await decodeEmbeddedImageBlob(blob);
+          const tex = new THREE.Texture(decoded);
+          tex.needsUpdate = true;
+          tex.userData.mimeType = sourceDef.mimeType || 'image/png';
+          return tex;
+        });
+        sourceTextureCache.set(sourceIndex, basePromise);
+      }
+
+      return basePromise.then((baseTex) => {
+        const texture = baseTex.clone();
+        texture.flipY = false;
+        texture.name = textureDef.name || sourceDef.name || '';
+
+        const sampler =
+          textureDef.sampler !== undefined
+            ? json.samplers?.[textureDef.sampler]
+            : undefined;
+        texture.magFilter =
+          (sampler?.magFilter !== undefined
+            ? GLTF_MAG_FILTERS[sampler.magFilter]
+            : undefined) ?? THREE.LinearFilter;
+        texture.minFilter =
+          (sampler?.minFilter !== undefined
+            ? GLTF_MIN_FILTERS[sampler.minFilter]
+            : undefined) ?? THREE.LinearMipmapLinearFilter;
+        texture.wrapS =
+          (sampler?.wrapS !== undefined ? GLTF_WRAPPINGS[sampler.wrapS] : undefined) ??
+          THREE.RepeatWrapping;
+        texture.wrapT =
+          (sampler?.wrapT !== undefined ? GLTF_WRAPPINGS[sampler.wrapT] : undefined) ??
+          THREE.RepeatWrapping;
+        texture.generateMipmaps =
+          texture.minFilter !== THREE.NearestFilter &&
+          texture.minFilter !== THREE.LinearFilter;
+        texture.needsUpdate = true;
+
+        parser.associations.set(texture, { textures: textureIndex });
+        return texture;
+      });
+    },
+  };
+}
+
 /**
  * Loads .glb models defined in assetsManifest.ts using Three.js GLTFLoader.
  * Preloads each .glb once, normalizes enemy models against the real Player
@@ -47,6 +185,10 @@ const COLOR_PREFIX_RE = /^m-/i;
  */
 export class AssetLoader {
   private readonly gltfLoader = new GLTFLoader();
+
+  constructor() {
+    this.gltfLoader.register(createDirectBufferImagePlugin);
+  }
   /** Cached parsed model templates; null indicates the file is not present yet */
   private readonly templateCache = new Map<EntityAssetKey, THREE.Group | null>();
   /** Precomputed Player-relative scale & grounded pivot offsets for enemy & boss models */
@@ -236,9 +378,35 @@ export class AssetLoader {
     onProgress?.(0.96, 'weapons');
   }
 
+  /** Returns the preloaded raw entity `.glb` template group for `key`, or `null` if unavailable */
+  public getEntityTemplate(key: EntityAssetKey): THREE.Group | null {
+    return this.templateCache.get(key) ?? null;
+  }
+
+  /** Returns the preloaded raw map obstacle `.glb` template group for `key`, or `null` if unavailable */
+  public getMapObstacleTemplate(key: MapObstacleAssetKey): THREE.Group | null {
+    return this.mapObstacleCache.get(key) ?? null;
+  }
+
   /** Returns the preloaded raw 3D terrain `.glb` template group for `mapId`, or `null` if unavailable */
   public getMapTerrainTemplate(mapId: MapId): THREE.Group | null {
     return this.mapTerrainCache.get(mapId) ?? null;
+  }
+
+  /** Lazily loads & caches a single map terrain `.glb` (deduplicated with `preloadMapAssets`) */
+  public async ensureMapTerrainLoaded(mapId: MapId): Promise<THREE.Group | null> {
+    if (!this.mapTerrainCache.has(mapId)) {
+      await this.loadMapTerrainTemplate(mapId);
+    }
+    return this.mapTerrainCache.get(mapId) ?? null;
+  }
+
+  /** Lazily loads & caches a single map obstacle `.glb` (deduplicated with `preloadMapAssets`) */
+  public async ensureMapObstacleLoaded(key: MapObstacleAssetKey): Promise<boolean> {
+    if (!this.mapObstacleCache.has(key)) {
+      await this.loadMapObstacleTemplate(key);
+    }
+    return this.mapObstacleCache.has(key);
   }
 
   /**

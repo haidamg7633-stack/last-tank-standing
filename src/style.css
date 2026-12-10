@@ -1661,6 +1661,20 @@ canvas {
 /* ============================================================================
    GARAGE SHOWROOM SCREEN (Pause Lighting & 5s Flicker VFX + Identity & Paint)
    ============================================================================ */
+/* Unlit Industrial Garage Backdrop mounted strictly BEHIND the transparent WebGL <canvas> (z-index: 0) */
+.garage-backdrop-layer {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: 0;
+  pointer-events: none;
+  background-color: #131519;
+  background-size: cover;
+  background-position: center center;
+  background-repeat: no-repeat;
+}
+
 .garage-ui-root {
   --garage-spot-x: 32%;
   --garage-spot-y: 55%;
@@ -1679,17 +1693,17 @@ canvas {
   font-family: var(--font-ui);
 }
 
-/* Deep tactical showroom edge vignette centered on the left turntable (synced with Pause) */
+/* Subtle edge framing vignette so custom Garage backdrop (wall, pegboard, gantry) stays clear & readable */
 .garage-vignette {
   position: absolute;
   inset: 0;
   pointer-events: none;
   z-index: 1;
   background: radial-gradient(
-    ellipse 62% 72% at var(--garage-spot-x) var(--garage-spot-y),
-    rgba(11, 14, 18, 0) 24%,
-    rgba(7, 10, 14, 0.4) 68%,
-    rgba(5, 7, 9, 0.84) 100%
+    ellipse 68% 76% at var(--garage-spot-x) var(--garage-spot-y),
+    rgba(11, 14, 18, 0) 32%,
+    rgba(7, 10, 14, 0.16) 72%,
+    rgba(5, 7, 9, 0.44) 100%
   );
 }
 

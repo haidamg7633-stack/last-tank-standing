@@ -22,27 +22,27 @@ Trò chơi được phát triển dưới dạng ứng dụng web chạy trực 
 
 | Thành phần | Công nghệ / Phiên bản | Vai trò trong dự án |
 |---|---|---|
-| Công cụ build & máy chủ phát triển | Vite 6.4.6 (khai báo `^6.0.3`) | Chạy máy chủ phát triển (cổng 5173) với cơ chế nạp lại nóng; đóng gói sản phẩm vào thư mục `dist` |
+| Công cụ build & máy chủ phát triển | Vite 6.4.6 (khai báo `^6.0.3`, cấu hình `base: './'`) | Chạy máy chủ phát triển (cổng 5173) với cơ chế nạp lại nóng; đóng gói sản phẩm với đường dẫn tương đối vào thư mục `dist` |
 | Ngôn ngữ lập trình | TypeScript 5.9.3, chế độ `strict` | Kiểm tra kiểu dữ liệu chặt chẽ, bật `noUnusedLocals`, `noUnusedParameters`; lệnh build chạy `tsc && vite build` |
 | Thư viện đồ họa 3D | Three.js r170 (`three@0.170.0`) | Dựng cảnh, camera, ánh sáng, bóng đổ, vật liệu PBR; nạp mô hình `.glb` qua `GLTFLoader` |
-| Giao diện người dùng | HTML/CSS thuần (khoảng 10.346 dòng CSS) | Toàn bộ menu, HUD, thẻ nâng cấp, biên bản trận được dựng bằng lớp DOM phủ trên canvas WebGL |
-| Âm thanh | Web Audio API + 10 tệp `.mp3` | Bộ máy âm thanh thủ tục (procedural) kết hợp mẫu âm thanh có sẵn, có cơ chế dự phòng khi thiếu tệp |
+| Giao diện người dùng | HTML/CSS thuần (khoảng 12.060 dòng CSS) | Toàn bộ menu, HUD, thẻ nâng cấp, hội thoại hướng dẫn, màn hình tải và biên bản trận được dựng bằng lớp DOM phủ trên canvas WebGL |
+| Âm thanh | Web Audio API + 10 tệp `.mp3` SFX + 4 tệp `.m4a` BGM | Bộ máy hiệu ứng âm thanh thủ tục kết hợp mẫu âm thanh (`SfxManager`) cùng bộ phát nhạc nền streaming có fade và ducking (`BgmManager`) |
 | Phông chữ | Google Fonts: Big Shoulders Stencil, Be Vietnam Pro | Hệ thống typography thống nhất (xem 6.4.3) |
 | Môi trường chạy | Node.js 22.14 (phát triển), trình duyệt hỗ trợ WebGL 2 | — |
 
-Về quy mô, mã nguồn gồm **93 tệp TypeScript với khoảng 47.700 dòng**, trong đó hai nhóm lớn nhất là hiệu ứng hình ảnh (`src/vfx/`, 30 tệp, khoảng 9.900 dòng) và giao diện (`src/ui/`, 16 tệp, khoảng 9.200 dòng). Tỷ trọng này phản ánh đúng định hướng của đồ án: phần lớn công sức kỹ thuật được dành cho việc hiển thị và truyền tải chất lượng mỹ thuật, thay vì chỉ tập trung vào luật chơi.
+Về quy mô, mã nguồn gồm **100 tệp TypeScript với khoảng 50.900 dòng**, trong đó hai nhóm lớn nhất là giao diện (`src/ui/`, 19 tệp, khoảng 10.470 dòng) và hiệu ứng hình ảnh (`src/vfx/`, 30 tệp, khoảng 9.890 dòng). Tỷ trọng này phản ánh đúng định hướng của đồ án: phần lớn công sức kỹ thuật được dành cho việc hiển thị, dàn dựng trải nghiệm và truyền tải chất lượng mỹ thuật, thay vì chỉ tập trung vào luật chơi.
 
 **Bảng 6.2. Phân bố mã nguồn theo phân hệ**
 
 | Thư mục | Số tệp | Số dòng (xấp xỉ) | Nội dung chính |
 |---|---:|---:|---|
-| `src/core/` | 6 | 5.560 | Bộ điều phối `GameEngine`, vật lý 2D, sinh vật cản, nhập liệu, lưu cài đặt và tiến trình |
+| `src/core/` | 7 | 6.030 | Bộ điều phối `GameEngine`, vật lý 2D, sinh vật cản, nhập liệu, lưu cài đặt, tiến trình và onboarding |
 | `src/entities/` | 20 | 6.240 | Các cặp `*Logic.ts` / `*Visual.ts` cho Player, 3 loại quái, Boss, đạn, tên lửa, EXP |
-| `src/world/` | 8 | 5.080 | Hiển thị bản đồ, môi trường theo biome, các phòng trưng bày 3D (Menu, Garage, Pause, Biên bản) |
-| `src/ui/` | 16 | 9.190 | Các màn hình giao diện và chuyển cảnh |
+| `src/world/` | 8 | 5.410 | Hiển thị bản đồ, địa hình lát gạch và môi trường theo biome, các phòng trưng bày 3D (Menu, Garage, Pause, Biên bản) |
+| `src/ui/` | 19 | 10.470 | Các màn hình giao diện, hội thoại, tải bản đồ, băng kết quả và chuyển cảnh |
 | `src/vfx/` | 30 | 9.890 | Hiệu ứng chiến đấu, môi trường và phản hồi thị giác |
-| `src/config/` | 4 | 4.570 | `assetsManifest.ts`, `gameConfig.ts`, cấu hình biểu tượng và cộng hưởng kỹ năng |
-| `src/audio/`, `src/systems/`, `src/logic/`, `src/utils/`, `src/experiments/` | 8 | 7.190 | Âm thanh, hệ thống nâng cấp, cơ chế môi trường, `AssetLoader`, `TankModelController` |
+| `src/config/` | 5 | 4.920 | `assetsManifest.ts`, `gameConfig.ts`, cấu hình biểu tượng, cộng hưởng kỹ năng và dữ liệu hội thoại |
+| `src/audio/`, `src/systems/`, `src/logic/`, `src/utils/`, `src/experiments/` | 10 | 7.940 | Âm thanh (`SfxManager`, `BgmManager`), hệ thống nâng cấp, cơ chế môi trường/hội thoại, `AssetLoader`, `TankModelController` |
 
 #### b) Nguyên tắc tách biệt tuyệt đối tầng Logic và tầng Visual
 
@@ -95,6 +95,8 @@ Quy tắc thứ hai trong `RULES.md` là **không hardcode** (không viết số
 | `UI_ASSETS_MANIFEST` | Logo, nút bấm, thẻ nâng cấp, chi tiết vector | Đường dẫn PNG/SVG |
 | `UPGRADE_ICONS_MANIFEST` | 11 biểu tượng (3 nhánh module + 8 dòng chỉ số) | Đường dẫn PNG hoặc `null` để dùng vector dự phòng |
 | `MAP_THUMBNAILS_MANIFEST` | Ảnh xem trước 3 bản đồ | Hiện để `null`, giao diện tự vẽ bản đồ chiến thuật dạng SVG |
+| `BGM_ASSETS_MANIFEST` | 4 bản nhạc nền (`main`, `rung-ram`, `sa-mac`, `mat-trang`) | Đường dẫn tương đối `./assets/audio/*.m4a` |
+| `DIALOGUE_PORTRAIT_MANIFEST` | 4 biểu cảm chân dung nhân vật "Tiến sĩ Hoàng" (`vui-1`, `vui-2`, `nghiem-tuc`, `tuc-gian`) | Đường dẫn tương đối `./assets/textures/*.png` |
 
 Đáng chú ý, các đạn, tên lửa và quả cầu kinh nghiệm hiện được khai báo `path: null`. Đây là quyết định có chủ đích: những vật thể nhỏ, xuất hiện với số lượng lớn và chuyển động nhanh được dựng bằng hình học thủ tục kết hợp hiệu ứng phát sáng (ví dụ `MissileRocketBuilder.ts` dựng tên lửa có 4 cánh đuôi và loa phụt), vừa nhẹ hơn mô hình nạp từ tệp, vừa cho phép đổi màu theo trạng thái nâng cấp; khung khai báo vẫn được giữ sẵn để thay bằng mô hình `.glb` trong tương lai.
 
@@ -102,7 +104,7 @@ Quy tắc thứ hai trong `RULES.md` là **không hardcode** (không viết số
 
 #### a) Thống kê tài nguyên thực tế trong `public/assets/`
 
-Toàn bộ tài nguyên của trò chơi được đặt trong thư mục `public/assets/` với tổng dung lượng khoảng **153,7 MB**, chia thành ba nhóm lớn: mô hình 3D (`models/`), hình ảnh 2D (`textures/`) và âm thanh (`audio/`). Bảng 6.4 thống kê chi tiết theo nhóm.
+Toàn bộ tài nguyên của trò chơi được đặt trong thư mục `public/assets/` với tổng dung lượng khoảng **213,70 MB** (69 tệp thực tế, không tính các tệp giữ chỗ `.gitkeep`), chia thành ba nhóm lớn: mô hình 3D (`models/`), hình ảnh 2D (`textures/`) và âm thanh (`audio/`). Toàn bộ đường dẫn trong `assetsManifest.ts` sử dụng dạng tương đối (`./assets/...`) tương thích với cấu hình `base: './'` của Vite để chạy ổn định trên mọi nền tảng lưu trữ tĩnh như Netlify hoặc itch.io. Bảng 6.4 thống kê chi tiết theo nhóm.
 
 **Bảng 6.4. Thống kê tài nguyên trong `public/assets/` (đơn vị MB = 1.048.576 byte)**
 
@@ -112,24 +114,24 @@ Toàn bộ tài nguyên của trò chơi được đặt trong thư mục `publi
 | Phiên bản xe tăng trung gian | `models/` | `.glb` | 3 | 4,65 | `player.glb`, `player_default.glb`, `player_fix.glb` | Không được tham chiếu trong mã (bản lưu trữ) |
 | Quái thường | `models/` | `.glb` | 3 | 8,17 | `quai-01.glb` (4,55), `quai-02.glb` (1,70), `quai-03.glb` (1,92) | Đang dùng |
 | Boss | `models/` | `.glb` | 3 | 16,61 | `boss-01.glb` (6,28), `boss-02.glb` (5,77), `boss-03.glb` (4,56) | Đang dùng |
-| Địa hình (terrain) | `models/maps/` | `.glb` | 3 | 22,65 | `map-rung.glb` (8,79), `map-sa-mac.glb` (5,93), `map-mat-trang.glb` (7,93) | Đang dùng |
+| Địa hình (terrain) | `models/maps/` | `.glb` | 3 | 78,18 | `rung-v02.glb` (31,13), `samac-v2.glb` (39,12), `map-mat-trang.glb` (7,93) | Đang dùng (bản Rừng và Sa mạc đã nâng cấp sang bản v2 chi tiết cao) |
 | Vật cản biome Rừng | `models/maps/` | `.glb` | 7 | 30,84 | `da-rung-1/02/04`, `da-rung-nho-01/02`, `bui-cay`, `tram-rung` (11,45) | Đang dùng |
 | Vật cản biome Sa mạc | `models/maps/` | `.glb` | 6 | 28,62 | `da-samac-01/02/03`, `da-samac-nho-01/02`, `thap-samac` | Đang dùng |
 | Vật cản biome Mặt trăng | `models/maps/` | `.glb` | 5 | 25,20 | `da-mtrang-03`, `da-mtrang-nho-01/02`, `ten-lua-map-mtrang`, `tram-mtrang` (11,28) | Đang dùng |
 | Biểu tượng nâng cấp | `textures/icons/` | `.png` | 10 | 0,01 | `hoa-luc.png`, `thiet-giap.png`, `xung-kich.png`… | Đang dùng |
 | Tài nguyên giao diện | `textures/ui/` | `.png`, `.svg` | 9 | 1,01 | `btn-basic-ref.png`, `upgrade-card-ref.png`, `btn-chevron.svg`… | Đang dùng |
-| Logo | `textures/` | `.png` | 1 | 0,02 | `logo.png` | Đang dùng |
-| Hiệu ứng âm thanh | `audio/sfx/` | `.mp3` | 10 | 0,37 | `shot-fire.mp3`, `explosion.mp3`, `closed-door.mp3`… | Đang dùng |
-| Nhạc nền theo biome | `audio/` | `.m4a` | 3 | 10,73 | `bgm-rung.m4a`, `bgm-samac.m4a`, `bgm-mtrang.m4a` | Chưa được tích hợp (bộ âm thanh hiện ở chế độ không phát BGM) |
-| **Tổng** | | | **64** | **≈ 153,7** | | |
+| Logo & chân dung hội thoại | `textures/` | `.png` | 5 | 1,71 | `logo.png` (0,02), `vui-1.png`, `vui-2.png`, `nghiem-tuc.png`, `tuc-gian.png` | Đang dùng (Splash + hệ thống hội thoại Tiến sĩ Hoàng) |
+| Hiệu ứng âm thanh (SFX) | `audio/sfx/` | `.mp3` | 10 | 0,37 | `shot-fire.mp3`, `explosion.mp3`, `closed-door.mp3`… | Đang dùng (`SfxManager`) |
+| Nhạc nền (BGM) | `audio/` | `.m4a` | 4 | 13,46 | `main-bgm.m4a` (2,73), `bgm-rung.m4a` (2,63), `bgm-samac.m4a` (5,58), `bgm-mtrang.m4a` (2,52) | Đang dùng (`BgmManager`, tự chuyển bài theo màn hình và bản đồ) |
+| **Tổng** | | | **69** | **≈ 213,7** | | |
 
-Về **quy ước đặt tên**, dự án thống nhất dùng tiếng Việt không dấu, viết thường, nối bằng gạch ngang, giúp đọc tên tệp là hiểu ngay nội dung và cho phép mã nguồn phân loại tự động. Bảng 6.5 tóm tắt các quy ước này; đây cũng là "hợp đồng" giữa khâu dựng hình trong Blender và khâu lập trình.
+Về **quy ước đặt tên**, dự án thống nhất dùng tiếng Việt không dấu, viết thường, nối bằng gạch ngang, giúp đọc tên tệp là hiểu ngay nội dung và cho phép mã nguồn phân loại tự động. Riêng hai mô hình địa hình nâng cấp sau này (`rung-v02.glb`, `samac-v2.glb`) có thêm hậu tố phiên bản `-v02`/`-v2` so với quy ước ban đầu `map-...` (còn giữ ở `map-mat-trang.glb`), nhưng vẫn được khai báo tập trung vào `MAP_TERRAIN_MANIFEST` nên không gây ảnh hưởng đến mã nguồn. Bảng 6.5 tóm tắt các quy ước này; đây cũng là "hợp đồng" giữa khâu dựng hình trong Blender và khâu lập trình.
 
 **Bảng 6.5. Quy ước đặt tên tệp và node trong mô hình**
 
 | Cấp độ | Quy ước | Ví dụ | Ý nghĩa kỹ thuật |
 |---|---|---|---|
-| Tệp địa hình | Tiền tố `map-` | `map-sa-mac.glb`, `map-rung.glb`, `map-mat-trang.glb` | Khai báo vào `MAP_TERRAIN_MANIFEST` |
+| Tệp địa hình | Tiền tố `map-` (hoặc tên biome kèm hậu tố phiên bản `-v2`/`-v02`) | `map-mat-trang.glb`, `rung-v02.glb`, `samac-v2.glb` | Khai báo vào `MAP_TERRAIN_MANIFEST` |
 | Tệp vật cản | Loại + biome + số thứ tự; hậu tố `-nho-` cho biến thể nhỏ | `da-samac-01`, `da-rung-nho-02`, `thap-samac`, `tram-mtrang` | Từ khóa biome quyết định vật cản thuộc bản đồ nào |
 | Từ khóa biome | `rung` (kèm `bui-cay`) / `samac` hoặc `sa-mac` / `mtrang` hoặc `mat-trang` | `da-rung-04`, `da-samac-03`, `ten-lua-map-mtrang` | Ánh xạ sang `mapId`: `rung-ram`, `sa-mac`, `mat-trang` |
 | Tệp nhân vật | `quai-0X`, `boss-0X`, `player_full` | `quai-03.glb`, `boss-02.glb` | Khóa trong `ASSETS_MANIFEST` |
@@ -137,16 +139,13 @@ Về **quy ước đặt tên**, dự án thống nhất dùng tiếng Việt kh
 | Node bộ sơn | Tiền tố `m-` + tên màu; vật liệu tiền tố `aiMau_` | `m-xanh-rung`, `m-do`, `m-bac`; `aiMau_vang` | Chuyển đổi màu sơn trong Garage |
 | Node module nâng cấp | `atk-0X`, `def-0X`, `spd-0X` kèm hậu tố `-tren`/`-duoi` | `def-01-tren`, `def-01-duoi`, `atk-03` | Bật/tắt chi tiết 3D khi mở khóa nâng cấp |
 
-[CHÈN HÌNH 6.3: Ảnh chụp thư mục `public/assets/models/maps/` trong File Explorer, hiển thị đủ 21 tệp `.glb` được sắp xếp theo tên để thấy rõ quy ước `map-...`, `da-samac-...`, `da-rung-...`, `da-mtrang-...`]
+[CHÈN HÌNH 6.3: Ảnh chụp thư mục `public/assets/models/maps/` trong File Explorer, hiển thị đủ 21 tệp `.glb` được sắp xếp theo tên để thấy rõ quy ước đặt tên địa hình và vật cản theo biome `samac`/`rung`/`mtrang`]
 
 [CHÈN HÌNH 6.4: Ảnh chụp cửa sổ Outliner trong Blender của `player_full.glb`, mở rộng hai nhánh `p-tren` / `p-duoi` và các nhóm `m-*`, `atk-*`, `def-*`, `spd-*`]
 
 #### b) Quy trình nạp tài nguyên qua `AssetLoader`
 
-Lớp `AssetLoader` (`src/utils/AssetLoader.ts`) là cầu nối duy nhất giữa thư mục tài nguyên và cảnh 3D. Quy trình nạp được chia làm hai giai đoạn nhằm cân bằng giữa thời gian khởi động và trải nghiệm chuyển màn:
-
-- **Giai đoạn khởi động** (`preloadAll()`): ngay khi trang web mở, toàn bộ thực thể trong `ASSETS_MANIFEST` được tải song song bằng `Promise.all`, gồm xe tăng người chơi, 3 loại quái và cả 3 Boss (tổng khoảng 29,6 MB). Sau đó hệ thống tính toán hệ số chuẩn hóa tỷ lệ cho quái và Boss.
-- **Giai đoạn theo nhu cầu** (`preloadMapAssets(mapId)`): chỉ khi người chơi bấm "Xuất kích", hệ thống mới tải địa hình và các vật cản của *đúng biome được chọn* (khoảng 33–40 MB tùy bản đồ), đồng thời diễn ra phía sau cánh cửa hầm đang đóng (xem 6.4.3).
+Lớp `AssetLoader` (`src/utils/AssetLoader.ts`) là cầu nối duy nhất giữa thư mục tài nguyên và cảnh 3D. Quy trình nạp được chia làm hai giai đoạn nhằm cân bằng giữa thời gian khởi động và trải nghiệm chuyển màn. Ở **giai đoạn khởi động** (`preloadAll()`), ngay khi trang web mở, toàn bộ thực thể trong `ASSETS_MANIFEST` được tải song song bằng `Promise.all`, gồm xe tăng người chơi, 3 loại quái và cả 3 Boss (tổng khoảng 29,6 MB); ngay sau đó hệ thống tính toán hệ số chuẩn hóa tỷ lệ cho quái và Boss. Ở **giai đoạn theo nhu cầu** (`preloadMapAssets(mapId, onProgress)`), chỉ khi người chơi bấm "Xuất kích" từ màn Chọn Màn, hệ thống mới tải địa hình và toàn bộ vật cản của *đúng biome được chọn* (từ 33,1 MB ở Mặt trăng đến 67,7 MB ở Sa mạc), đồng thời phát tín hiệu tiến độ có trọng số (địa hình 45%, vật cản 40%, Boss 15%) để cập nhật mượt lên thanh tải phần trăm trên giao diện.
 
 Mỗi mô hình chỉ được tải và phân tích **một lần duy nhất** rồi lưu vào bộ nhớ đệm dạng "mẫu" (template cache); các thực thể xuất hiện sau đó đều được nhân bản bằng `clone(true)`, chia sẻ chung dữ liệu hình học và vật liệu. Bộ đệm các yêu cầu đang chờ (`pendingLoads`) đảm bảo nếu nhiều thành phần cùng yêu cầu một mô hình thì chỉ phát sinh một lượt tải mạng. Ngoài ra, `AssetLoader` có hai lớp bảo vệ quan trọng: kiểm tra `Content-Type` để loại trừ trường hợp máy chủ Vite trả về trang HTML (mã 200) cho tệp không tồn tại, và kiểm tra **4 byte đầu tệp** (`glTF` đối với tệp nhị phân `.glb`) trước khi giao cho `GLTFLoader` phân tích. Mọi lỗi đều được "nuốt" an toàn và trả về `null`, để tầng Visual dùng khối tạm thay thế.
 
@@ -168,16 +167,16 @@ Các mô hình được dựng bởi nhiều phiên làm việc khác nhau nên 
 | Boss 02 – Bóng Tối · Nguyệt Thực | `boss-02.glb` | 3,0× | Boss biome Mặt trăng |
 | Boss 03 – Ám Ảnh · Đại Ngàn | `boss-03.glb` | 3,0× | Boss biome Rừng rậm |
 
-Với **địa hình**, mô hình `map-*.glb` được co giãn theo trục XZ để phủ kín vùng `(arenaHalfSize + visualPadding) × 2 = (55 + 74) × 2 = 258 m`, rộng hơn nhiều so với vùng chơi 110 × 110 m, nhằm đảm bảo góc camera isometric không bao giờ nhìn thấy khoảng trống đen ở rìa bản đồ. Trục Y được nén riêng (`heightScaleY` 0,11 cho Rừng và 0,14 cho Sa mạc, Mặt trăng) để địa hình giữ được độ gồ ghề điêu khắc nhưng không che khuất vệt xích xe và hiệu ứng mặt đất. Thông số `surfaceAlignRatio` (0,72 / 0,55 / 0,68) xác định độ cao tương đối nào của địa hình được căn về `y = 0`, nhờ đó xe tăng và vật cản không bị lơ lửng hay chìm xuống nền.
+Với **địa hình**, thay vì kéo giãn một tấm lưới duy nhất trên toàn bộ đấu trường (dễ làm nhòe chi tiết bề mặt và texture), phiên bản hoàn thiện sử dụng cơ chế **lát gạch địa hình đúng tỷ lệ thực bằng `THREE.InstancedMesh`** trong `MapEnvironmentVisual.buildInstancedGroundGrid()` kết hợp với bộ lọc dị hướng (`anisotropy` tối đa 8×) và chuẩn màu sRGB. Mỗi mô hình địa hình (`rung-v02.glb`, `samac-v2.glb`, `map-mat-trang.glb`) được đo hộp bao, chuẩn hóa về kích thước ô gạch chuẩn neo theo tỷ lệ xe tăng, xoay ngẫu nhiên tất định theo bội số 90° kèm biến thiên sắc độ nhẹ để xóa cảm giác lặp, và chồng mép 0,2% nhằm triệt tiêu khe hở 1 pixel dưới góc nhìn isometric. Mặt đỉnh cao nhất của địa hình được căn sát `y = 0` (có bù `yOffset` âm nhẹ), còn phần khung cấu hình kéo giãn một khối trong `MAP_TERRAIN_MANIFEST` (`heightScaleY` 0,11–0,14; `surfaceAlignRatio` 0,55–0,72) vẫn được duy trì làm phương án dự phòng; nhờ vậy toàn bộ vùng nhìn vượt xa đấu trường 110 × 110 m (cộng thêm lề mở rộng 74 m mỗi phía) luôn liền mạch, sắc nét và không bao giờ che khuất vệt xích xe hay decal mặt đất (`y = 0,05–0,08 m`).
 
 Với **vật cản**, bán kính hiển thị được lấy từ tầng Logic (`MapObstacleSystem` sinh vị trí, góc xoay, tỷ lệ và bán kính hoàn toàn bằng toán học), sau đó nhân với `visualRadiusMultiplier` (0,94–0,96) để phần hình ảnh luôn nằm *bên trong* vòng va chạm, tránh hiện tượng thân xe "ăn" vào mặt đá. Chiều cao được giới hạn bởi `maxHeightToDiameterRatio` (0,85 cho bụi cây đến 1,65 cho tên lửa trên Mặt trăng) để các khối đá cao không che khuất tầm nhìn isometric. Cuối cùng, mỗi vật cản được cắm nhẹ xuống đất một khoảng `groundEmbedY` (0,05–0,12 m) giúp chân đá liền mạch với nền. Các vật cản lớn mang tính điểm nhấn như trạm nghiên cứu (`tram-rung`, `tram-mtrang`) và tháp sa mạc (`thap-samac`) còn được định cỡ theo bội số kích thước xe tăng (2,0× đến 3,4×) và giới hạn tối đa 2 cá thể mỗi màn.
 
-**Bảng 6.7. Thông số chuẩn hóa địa hình và bố cục vật cản theo biome**
+**Bảng 6.7. Thông số địa hình và bố cục vật cản theo biome**
 
 | Biome | Terrain | `heightScaleY` | `surfaceAlignRatio` | Kiểu bố cục vật cản | Số vật cản / màn | Không khí ánh sáng |
 |---|---|---:|---:|---|---:|---|
-| Rừng rậm (`rung-ram`) | `map-rung.glb` | 0,11 | 0,72 | Cụm đảo (`island_clusters`) | 18–24 | Nền xanh rêu `#1e2c1c`, đèn ấm `#fff2cc` |
-| Sa mạc (`sa-mac`) | `map-sa-mac.glb` | 0,14 | 0,55 | Dải chéo (`diagonal_bands`) | 14–18 | Nền cát `#d0a66e`, sương `FogExp2` mật độ 0,0042 |
+| Rừng rậm (`rung-ram`) | `rung-v02.glb` | 0,11 | 0,72 | Cụm đảo (`island_clusters`) | 18–24 | Nền xanh rêu `#1e2c1c`, đèn ấm `#fff2cc` |
+| Sa mạc (`sa-mac`) | `samac-v2.glb` | 0,14 | 0,55 | Dải chéo (`diagonal_bands`) | 14–18 | Nền cát `#d0a66e`, sương `FogExp2` mật độ 0,0042 |
 | Mặt trăng (`mat-trang`) | `map-mat-trang.glb` | 0,14 | 0,68 | Rải rác (`scattered`) | 10–13 | Nền xám xanh `#252b36`, đèn lạnh `#f2f7ff` cường độ 1,72 |
 
 [CHÈN HÌNH 6.5: So sánh trước/sau chuẩn hóa — bên trái là các mô hình quái, Boss nhập thẳng với kích thước gốc; bên phải là cùng các mô hình sau chuẩn hóa đứng cạnh xe tăng người chơi trên mặt sàn `y = 0`]
@@ -234,9 +233,9 @@ Lớp màu sơn không chỉ mang ý nghĩa thẩm mỹ mà còn được gắn 
 
 Ngoài ra, khi Player nhấp nháy bán trong suốt trong thời gian bất tử, `PlayerVisual` nhân bản vật liệu riêng cho xe trong trận để thay đổi độ trong suốt không lan sang mô hình đang trưng bày ở Garage — một chi tiết nhỏ nhưng cần thiết khi nhiều cảnh cùng dùng chung tài nguyên.
 
-[CHÈN HÌNH 6.11: Lưới 6 ảnh chụp xe tăng trong Garage với 6 màu sơn: Xanh rừng, Xanh dương, Vàng, Đỏ, Đen, Bạc]
+[CHÈN HÌNH 6.9: Lưới 6 ảnh chụp xe tăng trong Garage với 6 màu sơn: Xanh rừng, Xanh dương, Vàng, Đỏ, Đen, Bạc]
 
-[CHÈN HÌNH 6.12: So sánh xe tăng cơ bản (chưa có module) và xe tăng đã mở khóa đầy đủ module của cả 3 nhánh (có thể chụp từ màn Menu chính, nơi hai phiên bản luân phiên xuất hiện)]
+[CHÈN HÌNH 6.10: So sánh xe tăng cơ bản (chưa có module) và xe tăng đã mở khóa đầy đủ module của cả 3 nhánh (có thể chụp từ màn Menu chính, nơi hai phiên bản luân phiên xuất hiện)]
 
 ### 6.4.3. Tích hợp hệ thống UI/UX và VFX
 
@@ -251,16 +250,16 @@ flowchart LR
     C -- "Cửa hầm" --> D["Chọn Map\n(MapSelectUI)"]
     D -- "Trượt dọc" --> E["Chọn Màn\n(StageSelectUI)"]
     E -- "Trượt dọc" --> D
-    E -- "Cửa hầm + nạp map bất đồng bộ" --> F["Chọn nâng cấp khởi đầu\n(LevelUpUI)"]
+    E -- "Màn hình tải %\n(LoadingScreenUI)" --> F["Chọn nâng cấp khởi đầu\n(LevelUpUI)"]
     F --> G["In-game HUD\n(HUD + BossUI)"]
     G -- "CRT 1s" --> H["Tạm dừng\n(PauseUI + PauseVisual)"]
     H -- "CRT 1s" --> G
-    G -- "Thắng / Thua" --> I["Biên bản trận\n(MatchEndUI + MatchEndVisual)"]
+    G -- "Băng kết quả 1,7s\n(OutcomeBannerUI)" --> I["Biên bản trận\n(MatchEndUI + MatchEndVisual)"]
     I -- "Cửa hầm" --> C
     I -- "Mờ đen" --> B
 ```
 
-*Hình 6.13. Luồng màn hình và kiểu chuyển cảnh tương ứng*
+*Hình 6.11. Luồng màn hình và kiểu chuyển cảnh tương ứng*
 
 **Bảng 6.11. Các màn hình giao diện và chức năng chính**
 
@@ -270,24 +269,26 @@ flowchart LR
 | Menu chính | `HUD`, `MainMenuVisual` | Bệ trưng bày với đèn huỳnh quang 4 pha, luân phiên xe cơ bản và xe đầy đủ module sơn đen | Cửa hầm |
 | Garage | `GarageUI`, `GarageVisual` | Kéo chuột xoay 360°, cuộn thu phóng (6,4–13,8 m), đặt tên xe (tối đa 12 ký tự) và số hiệu 01–99, 6 ô màu sơn | Cửa hầm |
 | Chọn Map | `MapSelectUI` | Bảng tác chiến với 3 thẻ bản đồ, tiến độ "MÀN ĐÃ QUA", phím tắt 1/2/3 | Trượt dọc (320 ms ra / 380 ms vào) |
-| Chọn Màn | `StageSelectUI` | 9 nút màn dạng lục giác (3 màn × 3 bản đồ), thông tin mục tiêu, kỷ lục thời gian, trạng thái khóa | Cửa hầm + nạp map |
+| Chọn Màn | `StageSelectUI` | 9 nút màn dạng lục giác (3 màn × 3 bản đồ), thông tin mục tiêu, kỷ lục thời gian, trạng thái khóa | Màn hình tải % |
+| Màn hình tải trận | `LoadingScreenUI` | Thanh tiến độ 28 đoạn (`0% → 100%`) nội suy mượt từ `AssetLoader.preloadMapAssets()` (địa hình 45%, vật cản 40%, Boss 15%) và nạp trước BGM bản đồ | Mờ dần vào trận |
+| Hội thoại hướng dẫn | `DialogueUI`, `DialogueLogic` | Lớp phủ kể chuyện & hướng dẫn lần đầu với chân dung 4 biểu cảm của Tiến sĩ Hoàng, lưu tiến trình qua `OnboardingManager` | Lớp phủ bật/tắt |
 | Chọn nâng cấp | `LevelUpUI`, `SkillTreeUI` | 3 thẻ nâng cấp bay lên với đèn rọi, hiệu ứng xoay 360° khi chọn, cho phép đổi thẻ; sơ đồ lõi kỹ năng 3 tab | Mờ dần |
 | In-game HUD | `HUD`, `BossUI` | Thanh máu dạng đoạn, giáp ảo, EXP 20 đoạn, đồng hồ, số tiêu diệt, ô kỹ năng; băng cảnh báo Boss 3 s, thanh máu Boss | — |
 | Tạm dừng | `PauseUI`, `PauseVisual` | Phòng trưng bày xe hiện tại, tóm tắt nâng cấp đã chọn, các nút Tiếp tục / Cài đặt / Về Menu | Hiệu ứng tắt TV CRT 1 s |
 | Cài đặt | `SettingsUI` | 4 tab Âm thanh, Hình ảnh, Điều khiển (đổi phím), Trợ năng; thanh trượt 24 đoạn | — |
-| Biên bản trận | `MatchEndUI`, `MatchEndVisual` | Tiêu đề "BIÊN BẢN TRẬN", nhãn CHIẾN THẮNG/THẤT BẠI, 4 chỉ số (thời gian, tiêu diệt, sát thương, số nâng cấp), dòng thời gian nâng cấp, nhãn "KỶ LỤC MỚI", xe cuối trận xoay trên bệ | Cửa hầm / Mờ đen |
+| Băng kết quả & Biên bản trận | `OutcomeBannerUI`, `MatchEndUI`, `MatchEndVisual` | Chữ đập toàn màn hình "CHIẾN THẮNG" / "THẤT BẠI" (1,7 s) rồi mở "BIÊN BẢN TRẬN" với 4 chỉ số, dòng thời gian nâng cấp, nhãn "KỶ LỤC MỚI", xe cuối trận xoay trên bệ | Cửa hầm / Mờ đen |
 
 **Hệ thống typography** được quy định trong mục 6 của `RULES.md` và khai báo bằng biến CSS trong `src/style.css`. Phông `--font-display` (**Big Shoulders Stencil**) — kiểu chữ khuôn tô (stencil) gợi liên tưởng đến ký hiệu sơn trên khí tài quân sự — được dùng cho tên game, tiêu đề lớn không dấu (`GARAGE`, `GAME OVER`) và các con số cần nhấn mạnh (đồng hồ, số tiêu diệt). Phông `--font-ui` (**Be Vietnam Pro**) được dùng cho toàn bộ nội dung tiếng Việt có dấu, nút bấm, HUD và mô tả nâng cấp, đảm bảo hiển thị dấu tiếng Việt chuẩn xác và dễ đọc ở cỡ chữ nhỏ. Mọi thành phần đều tham chiếu qua `var(--font-display)` hoặc `var(--font-ui)` thay vì khai báo font rời rạc. *(Ghi chú: `index.html` hiện còn nạp thêm phông Chakra Petch, được dùng ở 2 vị trí trong CSS; cần thống nhất lại với quy chuẩn hai phông trong bản hoàn thiện, hoặc bổ sung vào quy chuẩn nếu giữ lại.)* Bảng màu nút bấm cũng được chuẩn hóa: nút cơ bản dùng cánh vát xanh thép `#6baae6`, nút quan trọng (Xuất kích, Chơi lại, Thoát) dùng cánh vát cam đỏ `#e5562c`.
 
-[CHÈN HÌNH 6.14: Ghép 4 ảnh chụp màn hình: Splash, Menu chính, Garage, Chọn Map]
+[CHÈN HÌNH 6.12: Ghép 4 ảnh chụp màn hình: Splash, Menu chính, Garage, Chọn Map]
 
-[CHÈN HÌNH 6.15: Ghép 4 ảnh chụp màn hình: Chọn Màn, In-game HUD (đang đánh Boss), Tạm dừng, Biên bản trận]
+[CHÈN HÌNH 6.13: Ghép 4 ảnh chụp màn hình: Chọn Màn, In-game HUD (đang đánh Boss), Tạm dừng, Biên bản trận]
 
-[CHÈN HÌNH 6.16: Bảng mẫu typography — dòng "LAST TANK STANDING" bằng Big Shoulders Stencil và một đoạn mô tả nâng cấp tiếng Việt có dấu bằng Be Vietnam Pro]
+[CHÈN HÌNH 6.14: Bảng mẫu typography — dòng "LAST TANK STANDING" bằng Big Shoulders Stencil và một đoạn mô tả nâng cấp tiếng Việt có dấu bằng Be Vietnam Pro]
 
-**Chuyển cảnh cửa hầm (`DoorTransition`)** là giải pháp kết hợp giữa thẩm mỹ và kỹ thuật. Về hình ảnh, hai cánh cửa thép bọc giáp được vẽ bằng SVG theo đúng tỷ lệ khung nhìn hiện tại, có đường ghép hình thang lồng khớp, đinh tán và vô-lăng khóa 3 chấu; trình tự gồm đóng sập (420 ms), rung màn hình một lần khi khóa (220 ms, biên độ 9 px), giữ (tối thiểu 320 ms) và mở (520 ms), kèm âm thanh `closed-door.mp3` khớp đúng thời lượng đóng. Về kỹ thuật, hàm `play(onClosed, onComplete)` chấp nhận `onClosed` là một tác vụ bất đồng bộ: khi chuyển từ Chọn Màn vào trận, `onClosed` chính là `assetLoader.preloadMapAssets(mapId)` rồi dựng bản đồ. Cửa chỉ mở khi **cả hai** điều kiện hoàn tất: hết thời gian giữ tối thiểu và việc nạp tài nguyên xong (`Promise.all`); một chỉ báo tải nhỏ chỉ hiện nếu việc nạp kéo dài rõ rệt so với nhịp giữ cửa. Như vậy, thời gian tải hàng chục MB mô hình địa hình được "giấu" vào một khoảnh khắc mang tính dàn dựng, thay vì một màn hình chờ đơn điệu. Trong suốt quá trình chuyển cảnh, mọi thao tác chuột và phím đều bị chặn, cờ `isAnyTransitioning` ngăn kích hoạt chuyển cảnh chồng chéo, và khi hoàn tất hệ thống xóa trạng thái phím (`inputManager.clear()`) cùng mốc thời gian khung hình để tránh xe tự chạy hoặc bước mô phỏng bị nhảy vọt.
+**Chuyển cảnh cửa hầm (`DoorTransition`) và đồng bộ nạp tài nguyên bất đồng bộ** là giải pháp kết hợp chặt chẽ giữa thẩm mỹ quân sự và kỹ thuật tải dữ liệu. Về mặt thị giác, `DoorTransition` dựng hai cánh cửa thép bọc giáp bằng SVG khớp đúng tỷ lệ khung nhìn hiện tại, với đường ghép hình thang lồng khít, đinh tán và vô-lăng khóa 3 chấu; trình tự diễn ra theo bốn nhịp: đóng sập (420 ms), rung màn hình một lần khi khóa (220 ms, biên độ 9 px), giữ kín (tối thiểu 320 ms) và mở ra (520 ms), kết hợp âm thanh `closed-door.mp3` khớp chính xác thời lượng đóng. Về mặt kỹ thuật, phương thức `play(onClosed, onComplete)` được thiết kế để chờ tác vụ bất đồng bộ `Promise` trong `onClosed`: hai cánh cửa chỉ mở khi **cả hai** điều kiện hoàn tất là hết thời gian giữ tối thiểu và tác vụ chuẩn bị cảnh phía sau xong (`Promise.all`), hiện được dùng cho các luồng chuyển giữa Menu, Garage, Chọn Map và Biên bản trận. Riêng bước chuyển từ Chọn Màn vào trận — nơi dung lượng địa hình bản v2 lên tới 62–68 MB — bản hoàn thiện bổ sung màn hình triển khai `LoadingScreenUI` hiển thị thanh 28 đoạn (`0% → 100%`) nối trực tiếp vào callback tiến độ của `AssetLoader.preloadMapAssets()` và quá trình nạp trước nhạc nền bản đồ, giúp người chơi nắm rõ trạng thái tải thay vì chờ sau cánh cửa đóng kín. Ở cả hai cơ chế chuyển cảnh, mọi thao tác chuột và phím đều bị khóa hoàn toàn (cờ `isAnyTransitioning` chặn kích hoạt chồng chéo), và ngay khi hoàn tất hệ thống xóa trạng thái phím (`inputManager.clear()`) cùng mốc thời gian khung hình để tránh xe tự chạy hoặc bước mô phỏng bị nhảy vọt.
 
-[CHÈN HÌNH 6.17: Chuỗi 3 khung hình của DoorTransition: cửa đang đóng, cửa khóa kín (vô-lăng xoay), cửa mở ra cảnh trận đấu]
+[CHÈN HÌNH 6.15: Chuỗi ảnh minh họa chuyển cảnh cửa hầm `DoorTransition` (đóng, khóa vô-lăng, mở sang Garage/Chọn Map) và màn hình tải 28 đoạn `LoadingScreenUI` khi xuất kích vào bản đồ]
 
 #### b) Hiệu ứng VFX chiến đấu và ánh xạ sự kiện từ Logic sang Visual
 
@@ -325,15 +326,15 @@ sequenceDiagram
     E->>X: ObstacleDebrisVfx theo bảng màu biome và âm thanh vỡ
 ```
 
-*Hình 6.18. Trình tự xử lý sự kiện Boss phá hủy vật cản, minh họa cách ánh xạ Logic → Visual*
+*Hình 6.16. Trình tự xử lý sự kiện Boss phá hủy vật cản, minh họa cách ánh xạ Logic → Visual*
 
-[CHÈN HÌNH 6.19: Ghép 3 ảnh chụp hào quang tĩnh điện của Boss 01 (xanh dương), Boss 02 (đen) và Boss 03 (xanh chanh) trong trận]
+[CHÈN HÌNH 6.17: Ghép 3 ảnh chụp hào quang tĩnh điện của Boss 01 (xanh dương), Boss 02 (đen) và Boss 03 (xanh chanh) trong trận]
 
-[CHÈN HÌNH 6.20: Ảnh chụp Boss ở Phase 2 với hào quang đỏ, dòng chữ "TRẠNG THÁI QUÁ TẢI" và tông ánh sáng đỏ toàn cảnh]
+[CHÈN HÌNH 6.18: Ảnh chụp Boss ở Phase 2 với hào quang đỏ, dòng chữ "TRẠNG THÁI QUÁ TẢI" và tông ánh sáng đỏ toàn cảnh]
 
-[CHÈN HÌNH 6.21: Ảnh chụp khoảnh khắc tia laser của Boss phá hủy một khối đá, có vụ nổ và mảnh vỡ low-poly]
+[CHÈN HÌNH 6.19: Ảnh chụp khoảnh khắc tia laser của Boss phá hủy một khối đá, có vụ nổ và mảnh vỡ low-poly]
 
-[CHÈN HÌNH 6.22: Ghép ảnh các hiệu ứng vũ khí người chơi: laser `atk-01`, tên lửa `atk-02`, sóng xung kích `atk-03`, vòng tĩnh điện `def-03`, phụt phản lực Dash `spd-02`]
+[CHÈN HÌNH 6.20: Ghép ảnh các hiệu ứng vũ khí người chơi: laser `atk-01`, tên lửa `atk-02`, sóng xung kích `atk-03`, vòng tĩnh điện `def-03`, phụt phản lực Dash `spd-02`]
 
 ---
 
@@ -356,27 +357,27 @@ Vòng lặp chơi của *Last Tank Standing* thuộc thể loại **auto-shooter
 | 3 biome bản đồ | Rừng rậm (vũng bùn làm chậm), Sa mạc (bão cát đẩy ngang, giảm 24% tầm bắn và 20% tốc độ bắn ở đỉnh bão), Mặt trăng (mưa thiên thạch khoảng 7,33 s/đợt có vệt cảnh báo); vật cản sinh thủ tục theo bố cục riêng | `MapEnvironmentLogic`/`Visual`, `MapObstacleSystem`, `LevelVisual` |
 | 3 Boss | 4 đòn đánh, Phase 2 khi dưới 25% máu (2 đòn đồng thời), phá hủy vật cản bằng đòn đánh, hào quang theo biome | `BossLogic`, `BossVisual`, `BossAttackVfx`, `BossUI` |
 | Chiến dịch | 9 màn (3 × 3 bản đồ); trong prototype, màn 3 của mỗi bản đồ ("Tiêu diệt Boss") đã chơi được, màn 1 và 2 đang khóa với nội dung "Đang cập nhật" | `CampaignProgressManager`, `StageSelectUI` |
-| Âm thanh | Bộ máy âm thanh thủ tục + 10 mẫu `.mp3`, phụ đề âm thanh, 4 kênh âm lượng | `SfxManager` |
-| Đóng gói web | `npm run build` (`tsc && vite build`) xuất ra `dist/` gồm 67 tệp, tổng 144,62 MB; gói JS `index-*.js` 1.483 KB, CSS 177,4 KB (chưa nén gzip); triển khai thư mục `dist` lên Netlify | `package.json`, `vite.config.ts` |
+| Âm thanh | Bộ máy âm thanh thủ tục + 10 mẫu `.mp3` SFX (`SfxManager`) + 4 bản nhạc nền `.m4a` (`BgmManager`) có fade và tự giảm âm khi mở Pause/Nâng cấp, phụ đề âm thanh, 4 kênh âm lượng | `SfxManager`, `BgmManager` |
+| Đóng gói web | `npm run build` (`tsc && vite build`, `base: './'`) xuất ra `dist/` gồm 75 tệp, tổng 215,41 MB; gói JS `index-*.js` 1.549,5 KB, CSS 207,8 KB (chưa nén gzip); triển khai thư mục `dist` lên Netlify | `package.json`, `vite.config.ts` |
 
 > [!NOTE]
 > Thư mục dự án hiện không có tệp cấu hình Netlify (`netlify.toml`), do đó có thể hiểu là triển khai thủ công bằng cách tải lên thư mục `dist`. Đề nghị bổ sung **đường dẫn bản triển khai**: `https://__________.netlify.app` và ngày triển khai: `__/__/____`.
 
-[CHÈN HÌNH 6.23: Ảnh chụp trang quản trị Netlify (Deploys) cho thấy bản triển khai thành công, kèm ảnh game chạy trên trình duyệt với thanh địa chỉ `*.netlify.app`]
+[CHÈN HÌNH 6.21: Ảnh chụp trang quản trị Netlify (Deploys) cho thấy bản triển khai thành công, kèm ảnh game chạy trên trình duyệt với thanh địa chỉ `*.netlify.app`]
 
-[CHÈN HÌNH 6.24: Ảnh chụp cửa sổ terminal khi chạy `npm run build`, thể hiện danh sách tệp đầu ra và dung lượng của Vite]
+[CHÈN HÌNH 6.22: Ảnh chụp cửa sổ terminal khi chạy `npm run build`, thể hiện danh sách tệp đầu ra và dung lượng của Vite]
 
 ### 6.5.2. Các giải pháp tối ưu hiệu năng
 
 Với một trò chơi 3D chạy trên trình duyệt, nơi số lượng thực thể và hiệu ứng có thể tăng đột biến trong trận đánh Boss, tối ưu hiệu năng là điều kiện bắt buộc để chất lượng mỹ thuật được thể hiện trọn vẹn. Các giải pháp đã áp dụng được trình bày dưới đây.
 
-**Gộp vật cản viền bản đồ bằng `THREE.InstancedMesh`.** Viền bản đồ gồm hai lớp đá, bụi cây so le (lớp trong và lớp ngoài lệch pha 0,5 bước), bao quanh cả 4 cạnh và 4 góc ngoài vùng chơi, với hàng trăm cá thể mỗi bản đồ. Nếu dựng mỗi cá thể là một mesh riêng, số lệnh vẽ (draw call) sẽ tăng tương ứng với số mesh con của từng mô hình. Giải pháp là `AssetLoader.getNormalizedObstacleParts()` tách mỗi mô hình thành các cặp (hình học, vật liệu) đã chuẩn hóa về không gian bán kính 1 m, sau đó `LevelVisual` gom toàn bộ vị trí, góc xoay, tỷ lệ của các cá thể cùng cặp (hình học, vật liệu) vào **một `InstancedMesh` duy nhất**. Số draw call của viền bản đồ vì thế chỉ phụ thuộc vào số loại mesh con, không phụ thuộc số cá thể. Đây là lớp **thuần hình ảnh**: không sinh bất kỳ vật thể va chạm nào, việc giới hạn người chơi trong đấu trường được xử lý bằng phép kẹp tọa độ hình chữ nhật `arenaHalfSize` trong Logic. Lớp ngoài còn được tắt đổ bóng (`castShadow: false`) để giảm tải cho shadow map.
+**Gộp vật cản viền bản đồ và địa hình lát gạch bằng `THREE.InstancedMesh`.** Viền bản đồ gồm hai lớp đá, bụi cây so le (lớp trong và lớp ngoài lệch pha 0,5 bước), bao quanh cả 4 cạnh và 4 góc ngoài vùng chơi, với hàng trăm cá thể mỗi bản đồ. Nếu dựng mỗi cá thể là một mesh riêng, số lệnh vẽ (draw call) sẽ tăng tương ứng với số mesh con của từng mô hình. Giải pháp là `AssetLoader.getNormalizedObstacleParts()` tách mỗi mô hình thành các cặp (hình học, vật liệu) đã chuẩn hóa về không gian bán kính 1 m, sau đó `LevelVisual` gom toàn bộ vị trí, góc xoay, tỷ lệ của các cá thể cùng cặp (hình học, vật liệu) vào **một `InstancedMesh` duy nhất**. Số draw call của viền bản đồ vì thế chỉ phụ thuộc vào số loại mesh con, không phụ thuộc số cá thể. Đây là lớp **thuần hình ảnh**: không sinh bất kỳ vật thể va chạm nào, việc giới hạn người chơi trong đấu trường được xử lý bằng phép kẹp tọa độ hình chữ nhật `arenaHalfSize` trong Logic; lớp ngoài còn được tắt đổ bóng (`castShadow: false`) để giảm tải cho shadow map. Tương tự, `MapEnvironmentVisual.buildInstancedGroundGrid()` cũng gom toàn bộ các ô địa hình lát gạch phủ kín đấu trường vào các `InstancedMesh`, giữ độ sắc nét của mô hình `rung-v02.glb`, `samac-v2.glb`, `map-mat-trang.glb` mà vẫn tiết kiệm lệnh vẽ.
 
-**Gộp lệnh vẽ và tái sử dụng đối tượng cho hiệu ứng.** Nguyên tắc tương tự được áp dụng cho hiệu ứng có số lượng lớn: hào quang điện của toàn bộ đàn quái (tối đa 80 con) chỉ dùng 9 draw call; tia lửa cưa của `quai-01` gộp vào 1 draw call bằng `InstancedMesh`; vệt xích xe và một số hạt môi trường cũng dùng `InstancedMesh`. Các hiệu ứng xuất hiện liên tục dùng **bể đối tượng (object pool)** thay vì tạo mới: nổ stylized tối đa 48 phiên bản dùng chung hình học tĩnh, vết cháy sém tối đa 14 decal dùng chung một `PlaneGeometry` và một texture. Hiệu ứng trúng đòn của quái chỉ hoán đổi sang *một* vật liệu trắng dùng chung trong thời gian nhấp nháy, không cấp phát vật liệu mới khi quái còn sống. Trong vòng lặp, các vector, ma trận tạm được khai báo sẵn và tái sử dụng để hạn chế việc thu gom rác (garbage collection) gây giật khung hình.
+**Gộp lệnh vẽ và tái sử dụng đối tượng cho hiệu ứng.** Nguyên tắc tương tự được áp dụng cho hiệu ứng có số lượng lớn: hào quang điện của toàn bộ đàn quái (tối đa 80 con) chỉ dùng 9 draw call; tia lửa cưa của `quai-01` gộp vào 1 draw call bằng `InstancedMesh`; vệt xích xe và một số hạt môi trường (lá rơi, khí phun mặt trăng, bụi xích) cũng dùng `InstancedMesh`. Các hiệu ứng xuất hiện liên tục dùng **bể đối tượng (object pool)** thay vì tạo mới: nổ stylized tối đa 48 phiên bản dùng chung hình học tĩnh, vết cháy sém tối đa 14 decal dùng chung một `PlaneGeometry` và một texture. Hiệu ứng trúng đòn của quái chỉ hoán đổi sang *một* vật liệu trắng dùng chung trong thời gian nhấp nháy, không cấp phát vật liệu mới khi quái còn sống. Trong vòng lặp, các vector, ma trận tạm được khai báo sẵn và tái sử dụng để hạn chế việc thu gom rác (garbage collection) gây giật khung hình.
 
-**Quản lý và giải phóng bộ nhớ khi chuyển màn.** Mỗi khi rời trận, đổi bản đồ hoặc quay về Garage/Menu, `GameEngine.disposeMapEnvironment()` dừng mọi âm thanh lặp, xóa dữ liệu môi trường, xóa vệt xích và vết cháy, rồi gọi `LevelVisual.clearMapVisual()` để gỡ địa hình, vật cản và gọi `dispose()` trên toàn bộ `InstancedMesh` của viền (giải phóng bộ đệm GPU), cùng hình học và vật liệu của khối tạm dự phòng. `MapEnvironmentVisual.disposeMapEnvironment()` giải phóng hạt, decal và sương mù của biome. Các thực thể trong trận (quái, đạn, tên lửa, EXP, Boss, hiệu ứng tạm, xác quái đang mờ dần) đều được `dispose()` khi bị loại bỏ. Một điểm tinh tế là các bản sao mô hình chia sẻ hình học/vật liệu với mẫu trong bộ đệm của `AssetLoader`, nên khi dọn bản đồ hệ thống chỉ gỡ đối tượng khỏi cảnh mà **không** giải phóng tài nguyên dùng chung; nhờ vậy lần vào lại cùng bản đồ gần như tức thì, đánh đổi bằng việc giữ mẫu mô hình trong RAM.
+**Quản lý và giải phóng bộ nhớ khi chuyển màn.** Mỗi khi rời trận, đổi bản đồ hoặc quay về Garage/Menu, `GameEngine.disposeMapEnvironment()` dừng mọi âm thanh lặp, xóa dữ liệu môi trường, xóa vệt xích và vết cháy, rồi gọi `LevelVisual.clearMapVisual()` để gỡ vật cản và gọi `dispose()` trên toàn bộ `InstancedMesh` của viền (giải phóng bộ đệm GPU), cùng hình học và vật liệu của khối tạm dự phòng. `MapEnvironmentVisual.disposeMapEnvironment()` giải phóng toàn bộ `InstancedMesh` của mặt đất lát gạch, hạt, decal và sương mù của biome. Các thực thể trong trận (quái, đạn, tên lửa, EXP, Boss, hiệu ứng tạm, xác quái đang mờ dần) đều được `dispose()` khi bị loại bỏ. Một điểm tinh tế là các bản sao mô hình chia sẻ hình học/vật liệu với mẫu trong bộ đệm của `AssetLoader`, nên khi dọn bản đồ hệ thống chỉ gỡ đối tượng khỏi cảnh mà **không** giải phóng tài nguyên dùng chung; nhờ vậy lần vào lại cùng bản đồ gần như tức thì, đánh đổi bằng việc giữ mẫu mô hình trong RAM.
 
-**Tối ưu tải bất đồng bộ.** Như đã trình bày ở 6.4.2 và 6.4.3, tài nguyên được chia thành nhóm nạp khi khởi động (nhân vật, khoảng 29,6 MB) và nhóm nạp theo bản đồ (khoảng 33–40 MB), mọi yêu cầu chạy song song bằng `Promise.all`, có cơ chế chống tải trùng và được giấu sau chuyển cảnh cửa hầm.
+**Tối ưu tải bất đồng bộ.** Như đã trình bày ở 6.4.2 và 6.4.3, tài nguyên được chia thành nhóm nạp khi khởi động (nhân vật, khoảng 29,6 MB) và nhóm nạp theo bản đồ (từ 33,1 MB đến 67,7 MB tùy biome), mọi yêu cầu chạy song song bằng `Promise.all`, có cơ chế chống tải trùng, được kết nối thanh tiến độ phần trăm (`LoadingScreenUI`) khi xuất kích và đồng bộ với chuyển cảnh cửa hầm (`DoorTransition`) ở các luồng menu.
 
 **Giữ ổn định khung hình.** Bước thời gian mỗi khung hình được giới hạn tối đa 0,05 s (`maxDeltaTime`) để tránh mô phỏng nhảy vọt khi người chơi chuyển tab; mốc thời gian được đặt lại sau mỗi chuyển cảnh; tỷ lệ điểm ảnh của bộ dựng hình được giới hạn `min(devicePixelRatio, 2)` để màn hình mật độ cao không làm tăng gấp bội số điểm ảnh cần tô; vùng chiếu bóng của đèn chính có kích thước cố định (±32 m, shadow map 2048) và di chuyển bám theo người chơi thay vì phủ toàn bản đồ; các khối vật cản cao được giới hạn tỷ lệ chiều cao. Ngoài ra, cài đặt "Cường độ hiệu ứng VFX" cho phép người chơi giảm mật độ hiệu ứng trên máy yếu.
 
@@ -384,17 +385,17 @@ Với một trò chơi 3D chạy trên trình duyệt, nơi số lượng thực
 
 | Vấn đề | Giải pháp | Vị trí trong mã | Tác động |
 |---|---|---|---|
-| Hàng trăm cá thể đá viền bản đồ | `InstancedMesh` theo cặp (hình học, vật liệu), không collider | `LevelVisual.buildBorderLayerInstanced` | Giảm mạnh draw call, không tăng chi phí vật lý |
+| Hàng trăm cá thể đá viền và ô địa hình lát gạch | `InstancedMesh` theo cặp (hình học, vật liệu), không collider cho lớp viền | `LevelVisual.buildBorderLayerInstanced`, `MapEnvironmentVisual.buildInstancedGroundGrid` | Giảm mạnh draw call, không tăng chi phí vật lý |
 | Hiệu ứng số lượng lớn | Gộp draw call, object pool, vật liệu dùng chung | `EnemyElectricVfxSystem`, `EnemySawSparksVfx`, `StylizedExplosionVfx`, `ScorchMarksVfx` | Ổn định khung hình khi giao tranh đông |
 | Rò rỉ bộ nhớ khi đổi bản đồ | `disposeMapEnvironment()`, `clearMapVisual()`, `dispose()` từng thực thể | `GameEngine`, `LevelVisual`, `MapEnvironmentVisual` | Bộ nhớ GPU không tăng dần qua nhiều trận |
-| Thời gian tải lớn | Tải 2 giai đoạn, song song, bộ đệm mẫu, che sau cửa hầm | `AssetLoader`, `DoorTransition` | Không có màn hình chờ trống; vào lại map tức thì |
+| Thời gian tải lớn | Tải 2 giai đoạn, song song, bộ đệm mẫu, màn hình tải % và cửa hầm bất đồng bộ | `AssetLoader`, `LoadingScreenUI`, `DoorTransition` | Minh bạch tiến độ tải; vào lại map tức thì |
 | Giật khung hình | Giới hạn `dt`, giới hạn pixel ratio, vùng bóng bám người chơi, tái sử dụng đối tượng tạm | `GameEngine`, `LevelVisual` | Mô phỏng ổn định, giảm tải GPU |
 
-Bên cạnh các giải pháp đã áp dụng, quá trình rà soát cũng chỉ ra một số **hướng tối ưu tiếp theo** cho bản hoàn thiện. Thứ nhất, các tệp `.glb` hiện có dung lượng khá lớn (vật cản trung bình 3–7 MB, trạm nghiên cứu khoảng 11 MB), có thể giảm đáng kể bằng nén hình học (Draco hoặc Meshopt) và nén texture (KTX2) thông qua công cụ như `gltf-transform`. Thứ hai, thư mục `public/` đang chứa khoảng 15,4 MB tài nguyên chưa được tham chiếu (3 tệp nhạc nền `.m4a` 10,73 MB và 3 phiên bản xe tăng trung gian 4,65 MB) nhưng vẫn bị Vite sao chép nguyên vào `dist`. Thứ ba, gói JavaScript 1.483 KB có thể tách nhỏ (code splitting). Cuối cùng, cần tắt `ENABLE_DEBUG_PANEL` trong `gameConfig.ts` trước khi phát hành.
+Bên cạnh các giải pháp đã áp dụng, quá trình rà soát cũng chỉ ra một số **hướng tối ưu tiếp theo** cho bản hoàn thiện. Thứ nhất, các tệp `.glb` hiện có dung lượng rất lớn — đặc biệt là hai mô hình địa hình bản v2 (`rung-v02.glb` 31,13 MB và `samac-v2.glb` 39,12 MB) cùng các công trình trạm nghiên cứu (khoảng 11 MB mỗi tệp) — có thể giảm mạnh bằng nén hình học (Draco hoặc Meshopt) và nén texture (KTX2) thông qua công cụ như `gltf-transform`. Thứ hai, thư mục `public/assets/models/` vẫn còn 3 phiên bản xe tăng trung gian chưa được tham chiếu (`player.glb`, `player_default.glb`, `player_fix.glb`, tổng 4,65 MB) bị Vite sao chép nguyên vào `dist`. Thứ ba, gói JavaScript 1.549,5 KB có thể tách nhỏ (code splitting). Cuối cùng, cần tắt `ENABLE_DEBUG_PANEL` trong `gameConfig.ts` trước khi phát hành chính thức.
 
-[CHÈN HÌNH 6.25: Ảnh chụp viền bản đồ nhìn từ xa (thu camera hoặc dùng công cụ debug) thể hiện 2 lớp đá so le bao kín 4 cạnh]
+[CHÈN HÌNH 6.23: Ảnh chụp viền bản đồ nhìn từ xa (thu camera hoặc dùng công cụ debug) thể hiện 2 lớp đá so le bao kín 4 cạnh]
 
-[CHÈN HÌNH 6.26: Ảnh chụp tab Performance hoặc Memory của Chrome DevTools sau 3 lần đổi bản đồ liên tiếp, cho thấy bộ nhớ không tăng dần]
+[CHÈN HÌNH 6.24: Ảnh chụp tab Performance hoặc Memory của Chrome DevTools sau 3 lần đổi bản đồ liên tiếp, cho thấy bộ nhớ không tăng dần]
 
 ### 6.5.3. Kiểm tra kỹ thuật và xử lý lỗi phát sinh
 
@@ -443,11 +444,11 @@ Trong quá trình làm prototype, nhiều lỗi phát sinh chính tại điểm 
 | Giao diện vỡ bố cục trên màn hình khác nhau | Thiết kế ban đầu theo khung 1920×1080 | 16 điểm ngắt `@media` (720–1120 px) và khoảng 100 lần dùng `clamp()` trong CSS; cửa hầm SVG vẽ theo tỷ lệ khung nhìn với vùng tràn 48 px; khôi phục toàn bộ viewport sau khi các phòng trưng bày dùng `setScissor` |
 | Xe tự chạy hoặc mô phỏng nhảy vọt sau chuyển cảnh | Phím còn ghi nhận trạng thái "đang giữ"; khoảng thời gian chờ bị tính vào bước mô phỏng | Xóa trạng thái phím khi bắt đầu và kết thúc chuyển cảnh; đặt lại mốc thời gian khung hình; giới hạn `dt` tối đa 0,05 s |
 
-[CHÈN HÌNH 6.27: So sánh trước/sau khắc phục lún collider — ảnh xe tăng lún vào khối đá (bản cũ, nếu còn lưu) và ảnh xe dừng sát mép đá (bản hiện tại)]
+[CHÈN HÌNH 6.25: So sánh trước/sau khắc phục lún collider — ảnh xe tăng lún vào khối đá (bản cũ, nếu còn lưu) và ảnh xe dừng sát mép đá (bản hiện tại)]
 
-[CHÈN HÌNH 6.28: So sánh trước/sau khắc phục hở viền bản đồ ở góc camera nhìn ra rìa đấu trường]
+[CHÈN HÌNH 6.26: So sánh trước/sau khắc phục hở viền bản đồ ở góc camera nhìn ra rìa đấu trường]
 
-[CHÈN HÌNH 6.29: Ảnh giao diện Garage hoặc Biên bản trận ở 2 độ phân giải khác nhau (ví dụ 1920×1080 và 1366×768)]
+[CHÈN HÌNH 6.27: Ảnh giao diện Garage hoặc Biên bản trận ở 2 độ phân giải khác nhau (ví dụ 1920×1080 và 1366×768)]
 
 #### c) Bảng mẫu đo hiệu năng
 
@@ -475,9 +476,9 @@ Bảng 6.17 và 6.18 được chừa sẵn để người thực hiện điền 
 | FPS thấp nhất — Boss Phase 2 (2 đòn đồng thời) | | | | |
 | FPS trong hiệu ứng môi trường (bão cát / mưa thiên thạch) | | | | |
 | Số draw call khi giao tranh đông | | | | `renderer.info.render.calls` |
-| Thời gian tải bản đồ lần đầu (đóng cửa hầm → mở cửa) | | | | Tab *Network*, *Disable cache* |
+| Thời gian tải bản đồ lần đầu (màn hình tải 0% → 100%) | | | | Tab *Network*, *Disable cache* |
 | Thời gian tải bản đồ lần sau (đã có bộ đệm) | | | | |
-| Dung lượng tài nguyên tải theo bản đồ | ≈ 39,6 MB | ≈ 34,6 MB | ≈ 33,1 MB | Terrain + vật cản biome (tính từ tệp nguồn) |
+| Dung lượng tài nguyên 3D tải theo bản đồ | ≈ 62,0 MB | ≈ 67,7 MB | ≈ 33,1 MB | Terrain + vật cản biome (chưa tính BGM 2,5–5,6 MB) |
 | Bộ nhớ JS Heap sau 3 lần đổi bản đồ | | | | Tab *Memory* |
 | Thời gian khởi động đến màn Splash | | | | |
 
@@ -485,13 +486,14 @@ Bảng 6.17 và 6.18 được chừa sẵn để người thực hiện điền 
 
 | Hạng mục | Giá trị tham khảo (đo ngày 09/12/2026) | Giá trị đo lại khi nộp |
 |---|---|---|
-| Tổng dung lượng thư mục `dist/` | 144,62 MB (67 tệp) | |
-| Gói JavaScript `assets/index-*.js` | 1.483 KB (chưa nén) | |
+| Tổng dung lượng thư mục `dist/` | 215,41 MB (75 tệp) | |
+| Gói JavaScript `assets/index-*.js` | 1.549,5 KB (chưa nén) | |
 | Gói JavaScript sau gzip/brotli (do Netlify phục vụ) | — | |
-| Gói CSS `assets/index-*.css` | 177,4 KB (chưa nén) | |
-| Mô hình 3D trong `dist/assets/models` | ≈ 141,6 MB (nguồn: 34,28 + 107,31 MB) | |
-| Âm thanh (SFX + nhạc nền chưa dùng) | ≈ 11,1 MB | |
-| Dung lượng sau khi loại tài nguyên thừa và nén `.glb` (nếu thực hiện) | — | |
+| Gói CSS `assets/index-*.css` | 207,8 KB (chưa nén) | |
+| Mô hình 3D trong `dist/assets/models` | ≈ 197,1 MB (nhân vật/Boss 34,3 MB + bản đồ 162,8 MB) | |
+| Hình ảnh 2D & giao diện trong `dist/assets/textures` | ≈ 2,73 MB (24 tệp) | |
+| Âm thanh trong `dist/assets/audio` | ≈ 13,83 MB (10 SFX `.mp3` + 4 BGM `.m4a`) | |
+| Dung lượng sau khi loại 3 tệp xe tăng thừa và nén `.glb` (nếu thực hiện) | — | |
 
 ---
 

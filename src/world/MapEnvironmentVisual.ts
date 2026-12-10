@@ -30,19 +30,6 @@ function hashTile2D(ix: number, iz: number, seed: number): number {
   return (h ^ (h >>> 16)) >>> 0;
 }
 
-interface PooledTrackParticle {
-  active: boolean;
-  x: number;
-  y: number;
-  z: number;
-  vx: number;
-  vy: number;
-  vz: number;
-  age: number;
-  lifetime: number;
-  baseScale: number;
-}
-
 interface DesertWindRibbon {
   mesh: THREE.Mesh;
   x: number;
@@ -489,11 +476,7 @@ export class MapEnvironmentVisual {
   private ambientCount = 0;
   private ambientAreaHalf = 44;
 
-  // Pooled tank-track particles (Moon slow floating dust / Jungle mud droplets) via InstancedMesh
-  private trackMesh: THREE.InstancedMesh | null = null;
-  private trackParticles: PooledTrackParticle[] = [];
-  private trackCursor = 0;
-  private trackEmitTimer = 0;
+  // Shared scratch dummy for instanced environment visuals (falling leaves, lunar vents)
   private readonly tmpDummy = new THREE.Object3D();
 
   // Desert sandstorm wind ribbons + dedicated fast warm wind dust + FogExp2
@@ -563,7 +546,6 @@ export class MapEnvironmentVisual {
     this.scene = scene;
     this.activeMapId = mapId;
     this.elapsed = 0;
-    this.trackEmitTimer = 0;
 
     if (terrainTemplate) {
       this.buildInstancedGroundGrid(mapId, terrainTemplate, maxAnisotropy);
@@ -675,6 +657,16 @@ export class MapEnvironmentVisual {
     }
 
     const clampedAniso = Math.min(8, Math.max(1, maxAnisotropy));
+    const brightness = Math.max(0, cfg.surfaceBrightness);
+    const surfaceBrightnessColor =
+      Math.abs(brightness - 1) > 0.0001
+        ? new THREE.Color().setRGB(
+            brightness,
+            brightness,
+            brightness,
+            THREE.SRGBColorSpace
+          )
+        : null;
     const cloneGroundMaterial = (sourceMat: THREE.Material): THREE.Material => {
       const mat = sourceMat.clone();
       this.disposables.push(mat);
@@ -706,6 +698,16 @@ export class MapEnvironmentVisual {
         mat.metalnessMap = cloneTex(mat.metalnessMap, false);
         mat.aoMap = cloneTex(mat.aoMap, false);
         mat.emissiveMap = cloneTex(mat.emissiveMap, true);
+        if (surfaceBrightnessColor) {
+          mat.color.multiply(surfaceBrightnessColor);
+        }
+        mat.needsUpdate = true;
+      } else if (
+        surfaceBrightnessColor &&
+        'color' in mat &&
+        mat.color instanceof THREE.Color
+      ) {
+        mat.color.multiply(surfaceBrightnessColor);
         mat.needsUpdate = true;
       }
 
@@ -855,7 +857,6 @@ export class MapEnvironmentVisual {
   }
 
   private buildMoonEnvironment(obstacles: readonly MapObstacleLogic[]): void {
-    const vfx = GAME_CONFIG.mapEnvironment['mat-trang'].vfx;
     const cCfg = GAME_CONFIG.visualPolish.moon.crystalDust;
 
     // Bright white-core icy-cyan crystal glow texture so floating zero-G specks pop against lunar regolith
@@ -888,10 +889,7 @@ export class MapEnvironmentVisual {
       })
     );
 
-    // 2. Pooled slow-floating light-gray track dust behind rear treads
-    this.createTrackParticlePool(48, vfx.trackDustColor, 0.56, 0.16);
-
-    // 3. Shared Moon meteor shower geometries (reusing Boss Attack 2 AOE ring/disc style + diagonal blazing meteor)
+    // 2. Shared Moon meteor shower geometries (reusing Boss Attack 2 AOE ring/disc style + diagonal blazing meteor)
     this.meteorRingGeo = new THREE.RingGeometry(0.91, 1.0, 48);
     this.meteorRingGeo.rotateX(-Math.PI / 2);
     this.meteorDiscGeo = new THREE.CircleGeometry(1, 48);
@@ -1106,10 +1104,7 @@ export class MapEnvironmentVisual {
       })
     );
 
-    // 3. Pooled dark mud splatter droplets behind rear treads when driving in mud
-    this.createTrackParticlePool(56, vfx.mudSplashColor, 0.9, 0.13);
-
-    // 4. Visual Polish (Jungle): 6-10 bright neon fireflies per obstacle (`3x` size, high `y = 1.0..2.8`)
+    // 3. Visual Polish (Jungle): 6-10 bright neon fireflies per obstacle (`3x` size, high `y = 1.0..2.8`)
     const fCfg = GAME_CONFIG.visualPolish.jungle.fireflies;
     this.buildObstacleMotes(obstacles, sporeTex, {
       minPerObstacle: fCfg.minPerObstacle,
@@ -1825,49 +1820,6 @@ export class MapEnvironmentVisual {
     this.root.add(this.ambientPoints);
   }
 
-  private createTrackParticlePool(
-    capacity: number,
-    colorHex: number,
-    opacity: number,
-    radius: number
-  ): void {
-    const geo = new THREE.DodecahedronGeometry(radius, 0);
-    const mat = new THREE.MeshLambertMaterial({
-      color: colorHex,
-      transparent: true,
-      opacity,
-      depthWrite: false,
-    });
-    const mesh = new THREE.InstancedMesh(geo, mat, capacity);
-    mesh.frustumCulled = false;
-    mesh.renderOrder = 4;
-
-    this.trackParticles = [];
-    this.tmpDummy.scale.setScalar(0);
-    this.tmpDummy.updateMatrix();
-    for (let i = 0; i < capacity; i++) {
-      this.trackParticles.push({
-        active: false,
-        x: 0,
-        y: -10,
-        z: 0,
-        vx: 0,
-        vy: 0,
-        vz: 0,
-        age: 0,
-        lifetime: 1,
-        baseScale: 1,
-      });
-      mesh.setMatrixAt(i, this.tmpDummy.matrix);
-    }
-    mesh.instanceMatrix.needsUpdate = true;
-
-    this.trackMesh = mesh;
-    this.trackCursor = 0;
-    this.disposables.push(geo, mat, mesh);
-    this.root.add(mesh);
-  }
-
   public update(
     dt: number,
     logic: MapEnvironmentLogic,
@@ -1893,7 +1845,6 @@ export class MapEnvironmentVisual {
     logic: MapEnvironmentLogic,
     player: PlayerLogic
   ): void {
-    const vfx = GAME_CONFIG.mapEnvironment['mat-trang'].vfx;
     const cCfg = GAME_CONFIG.visualPolish.moon.crystalDust;
     if (this.ambientPoints && this.ambientPositions && this.ambientSeeds) {
       const half = this.ambientAreaHalf;
@@ -1931,22 +1882,6 @@ export class MapEnvironmentVisual {
       this.ambientPoints.geometry.attributes.position.needsUpdate = true;
     }
 
-    // Slow-floating light-gray dust puffs behind both rear treads when moving
-    if (player.isAlive && player.isMoving) {
-      this.trackEmitTimer -= dt;
-      if (this.trackEmitTimer <= 0) {
-        this.trackEmitTimer = vfx.trackDustSpawnInterval;
-        this.emitRearTrackParticles(
-          player,
-          vfx.trackDustCountPerTick,
-          vfx.trackDustLifetime,
-          0.35,
-          0.95,
-          0.32
-        );
-      }
-    }
-    this.stepTrackParticles(dt, 0.35);
     this.syncMoonMeteors(logic.activeMeteors);
     this.updateObstacleMotes(dt, 0.28);
     this.updateMoonLunarVents(dt, player.x, player.z);
@@ -2322,22 +2257,6 @@ export class MapEnvironmentVisual {
       }
     }
 
-    // Dark brown mud droplets splashed behind rear tracks while rolling through mud patches
-    if (player.isAlive && player.isMoving && logic.playerInMud) {
-      this.trackEmitTimer -= dt;
-      if (this.trackEmitTimer <= 0) {
-        this.trackEmitTimer = vfx.mudSplashInterval;
-        this.emitRearTrackParticles(
-          player,
-          vfx.mudSplashCountPerTick,
-          vfx.mudSplashLifetime,
-          2.2,
-          2.8,
-          0.95
-        );
-      }
-    }
-    this.stepTrackParticles(dt, 9.8);
     this.updateObstacleMotes(dt, 0.36);
     this.updateJungleFallingLeaves(dt, player.x, player.z);
     this.updateJungleMudBubbles(dt, logic, player.x, player.z);
@@ -2700,104 +2619,9 @@ export class MapEnvironmentVisual {
     }
   }
 
-  private emitRearTrackParticles(
-    player: PlayerLogic,
-    count: number,
-    lifetime: number,
-    backSpeed: number,
-    upSpeed: number,
-    spread: number
-  ): void {
-    if (!this.trackMesh || this.trackParticles.length === 0) {
-      return;
-    }
-    const hull = player.getHullPivotXZ();
-    const angle = player.bodyAngle;
-    const backX = -Math.sin(angle);
-    const backZ = -Math.cos(angle);
-    const rightX = Math.cos(angle);
-    const rightZ = -Math.sin(angle);
-
-    const rearOffset = 1.25;
-    const trackHalfW = 0.68;
-
-    for (let i = 0; i < count; i++) {
-      const side = i % 2 === 0 ? -1 : 1;
-      const p = this.trackParticles[this.trackCursor];
-      this.trackCursor = (this.trackCursor + 1) % this.trackParticles.length;
-
-      p.active = true;
-      p.x =
-        hull.x +
-        backX * rearOffset +
-        rightX * side * trackHalfW +
-        (Math.random() - 0.5) * 0.24;
-      p.y = 0.12 + Math.random() * 0.12;
-      p.z =
-        hull.z +
-        backZ * rearOffset +
-        rightZ * side * trackHalfW +
-        (Math.random() - 0.5) * 0.24;
-      p.vx =
-        backX * (backSpeed * (0.65 + Math.random() * 0.7)) +
-        rightX * side * (0.35 + Math.random() * spread) +
-        (Math.random() - 0.5) * spread;
-      p.vy = upSpeed * (0.65 + Math.random() * 0.7);
-      p.vz =
-        backZ * (backSpeed * (0.65 + Math.random() * 0.7)) +
-        rightZ * side * (0.35 + Math.random() * spread) +
-        (Math.random() - 0.5) * spread;
-      p.age = 0;
-      p.lifetime = lifetime * (0.75 + Math.random() * 0.45);
-      p.baseScale = 0.7 + Math.random() * 0.75;
-    }
-  }
-
-  private stepTrackParticles(dt: number, gravity: number): void {
-    if (!this.trackMesh || this.trackParticles.length === 0) {
-      return;
-    }
-    let dirty = false;
-    for (let i = 0; i < this.trackParticles.length; i++) {
-      const p = this.trackParticles[i];
-      if (!p.active) {
-        continue;
-      }
-      dirty = true;
-      p.age += dt;
-      if (p.age >= p.lifetime) {
-        p.active = false;
-        this.tmpDummy.position.set(0, -10, 0);
-        this.tmpDummy.scale.setScalar(0);
-        this.tmpDummy.updateMatrix();
-        this.trackMesh.setMatrixAt(i, this.tmpDummy.matrix);
-        continue;
-      }
-
-      p.vy -= gravity * dt;
-      p.x += p.vx * dt;
-      p.y = Math.max(0.05, p.y + p.vy * dt);
-      p.z += p.vz * dt;
-      p.vx *= 0.96;
-      p.vz *= 0.96;
-
-      const t = p.age / p.lifetime;
-      const scale = p.baseScale * (1 - t) * (0.85 + 0.65 * Math.sin(t * Math.PI));
-      this.tmpDummy.position.set(p.x, p.y, p.z);
-      this.tmpDummy.rotation.set(p.age * 2.2, p.age * 3.1, 0);
-      this.tmpDummy.scale.setScalar(Math.max(0.001, scale));
-      this.tmpDummy.updateMatrix();
-      this.trackMesh.setMatrixAt(i, this.tmpDummy.matrix);
-    }
-
-    if (dirty) {
-      this.trackMesh.instanceMatrix.needsUpdate = true;
-    }
-  }
-
   /**
    * Completely removes and disposes all map-specific environment visuals, mud decals,
-   * ambient dust/fireflies/sandstorm ribbons, track particle pools, and scene fog.
+   * ambient dust/fireflies/sandstorm ribbons, and scene fog.
    */
   public disposeMapEnvironment(): void {
     const meteorIds = Array.from(this.meteorSlots.keys());
@@ -2836,10 +2660,6 @@ export class MapEnvironmentVisual {
     this.ambientSeeds = null;
     this.ambientMaterial = null;
     this.ambientCount = 0;
-
-    this.trackMesh = null;
-    this.trackParticles = [];
-    this.trackCursor = 0;
 
     this.desertFog = null;
     this.windRibbons = [];

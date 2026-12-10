@@ -71,6 +71,7 @@ import { DashJetThrusterVfx } from '../vfx/DashJetThrusterVfx';
 import { MissileLaunchVfx } from '../vfx/MissileLaunchVfx';
 import { MuzzleFlashVfx } from '../vfx/MuzzleFlashVfx';
 import { TankTrackMarksVfx } from '../vfx/TankTrackMarksVfx';
+import { TrackDustVfx } from '../vfx/TrackDustVfx';
 import { ScorchMarksVfx } from '../vfx/ScorchMarksVfx';
 import { ObstacleDebrisVfx } from '../vfx/ObstacleDebrisVfx';
 import { WheelSmokeVfx } from '../vfx/WheelSmokeVfx';
@@ -278,8 +279,25 @@ export class GameEngine {
   private spawnTimer = 0;
   private pendingLevelUps = 0;
 
-  // VFX spawn timers (Pooled ground tread marks, explosion scorch marks, Assault 2 wheel smoke & jet thruster)
+  // VFX spawn timers (Pooled ground tread marks, procedural track dust, explosion scorch marks, Assault 2 wheel smoke & jet thruster)
   private readonly tankTrackMarksVfx: TankTrackMarksVfx;
+  private readonly trackDustVfx: TrackDustVfx;
+  private readonly trackDustEmitters = new Float32Array(12);
+  private readonly trackDustRimRails = new Float32Array(12);
+  private readonly trackDustInput = {
+    emitters: new Float32Array(12),
+    rimRails: new Float32Array(12),
+    x: 0,
+    z: 0,
+    bodyAngle: 0,
+    isAlive: false,
+    isDashing: false,
+    isBoosted: false,
+    inMud: false,
+    sandstormIntensity: 0,
+    windDirX: 0,
+    windDirZ: 0,
+  };
   private readonly scorchMarksVfx: ScorchMarksVfx;
   private moveTrailTimer = 0;
   private activeDashJet: DashJetThrusterVfx | null = null;
@@ -354,6 +372,10 @@ export class GameEngine {
     this.levelVisual = new LevelVisual(this.scene);
     this.tankTrackMarksVfx = new TankTrackMarksVfx();
     this.scene.add(this.tankTrackMarksVfx.root);
+    this.trackDustInput.emitters = this.trackDustEmitters;
+    this.trackDustInput.rimRails = this.trackDustRimRails;
+    this.trackDustVfx = new TrackDustVfx();
+    this.scene.add(this.trackDustVfx.root);
     this.scorchMarksVfx = new ScorchMarksVfx();
     this.scene.add(this.scorchMarksVfx.root);
     this.enemyElectricVfx = new EnemyElectricVfxSystem();
@@ -649,6 +671,7 @@ export class GameEngine {
     this.mapEnvironmentVisual.disposeMapEnvironment();
     this.mapEnvironmentLogic.clear();
     this.tankTrackMarksVfx.clear();
+    this.trackDustVfx.reset();
     this.scorchMarksVfx.clear();
     this.bossUI.syncPhase2Vignette(false);
     this.mapObstacles = [];
@@ -1069,6 +1092,8 @@ export class GameEngine {
     this.playerVisual?.setTankColor(selectedColor);
     this.playerVisual?.setHeadlightMapTheme(this.selectedMapId);
     this.tankTrackMarksVfx.setMapTheme(this.selectedMapId);
+    this.trackDustVfx.setMapTheme(this.selectedMapId);
+    this.trackDustVfx.reset();
 
     // Generate pure Logic static obstacles (scaled against real Player size) & build 3D map terrain + environment VFX
     this.mapObstacles = generateMapObstacles(
@@ -1611,6 +1636,7 @@ export class GameEngine {
     this.effects = [];
     this.activeDashJet = null;
     this.tankTrackMarksVfx.clear();
+    this.trackDustVfx.reset();
     this.scorchMarksVfx.clear();
     this.enemyElectricVfx.clear();
     this.enemySawSparksVfx.clear();
@@ -4025,6 +4051,34 @@ export class GameEngine {
     }
     this.playerVisual.syncFromLogic(this.playerLogic, dt);
 
+    // Pooled World-Space stylized TrackDustVfx + TrackRimMicroDust (hugging exact Box3 wheel rims)
+    this.playerVisual.writeTrackEmitterWorldPositions(
+      this.trackDustEmitters,
+      this.playerLogic.bodyAngle
+    );
+    this.playerVisual.writeTrackRimRailWorldPositions(
+      this.trackDustRimRails,
+      this.playerLogic.bodyAngle
+    );
+    const dustIn = this.trackDustInput;
+    dustIn.x = this.playerLogic.x;
+    dustIn.z = this.playerLogic.z;
+    dustIn.bodyAngle = this.playerLogic.bodyAngle;
+    dustIn.isAlive = this.playerLogic.isAlive;
+    dustIn.isDashing = this.playerLogic.isDashing;
+    dustIn.isBoosted =
+      this.playerLogic.postDashSpeedBoostTimer > 0 ||
+      this.playerLogic.instantReflexTimer > 0;
+    dustIn.inMud =
+      this.selectedMapId === 'rung-ram' && this.mapEnvironmentLogic.playerInMud;
+    dustIn.sandstormIntensity =
+      this.selectedMapId === 'sa-mac'
+        ? this.mapEnvironmentLogic.sandstormIntensity
+        : 0;
+    dustIn.windDirX = this.mapEnvironmentLogic.windDirX;
+    dustIn.windDirZ = this.mapEnvironmentLogic.windDirZ;
+    this.trackDustVfx.update(dt, dustIn);
+
     // Sync Armor 3 Electric Shield & real-time lightning arcs to every enemy inside effectiveAuraRadius
     this.electricShieldTargets.length = 0;
     if (this.playerLogic.isAlive && this.playerLogic.hasModule('armor_3')) {
@@ -4736,6 +4790,7 @@ export class GameEngine {
     this.hud.dispose();
     this.playerVisual?.dispose();
     this.tankTrackMarksVfx.dispose();
+    this.trackDustVfx.dispose();
     this.scorchMarksVfx.dispose();
     this.enemyElectricVfx.dispose();
     this.enemySawSparksVfx.dispose();

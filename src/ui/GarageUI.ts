@@ -34,6 +34,7 @@ export interface GarageUICallbacks {
  * - Bottom-right actions: `VỀ HẦM [ESC]` (basic) & `XUẤT KÍCH [ENTER]` (special).
  */
 export class GarageUI {
+  private readonly backdropLayerEl: HTMLDivElement;
   private readonly root: HTMLDivElement;
   private readonly spotConeEl: HTMLDivElement;
   private readonly dragZoneEl: HTMLDivElement;
@@ -74,6 +75,14 @@ export class GarageUI {
     this.currentName = SettingsManager.sanitizeTankName(initialState.tankName, false);
     this.currentNumber = SettingsManager.clampTankNumber(initialState.tankNumber);
 
+    // 1. Unlit Garage Hangar Backdrop Layer mounted strictly behind transparent WebGL <canvas> (z-index: 0)
+    this.backdropLayerEl = document.createElement('div');
+    this.backdropLayerEl.className = 'garage-backdrop-layer hidden';
+    this.backdropLayerEl.setAttribute('aria-hidden', 'true');
+    this.backdropLayerEl.style.backgroundImage = `url("${cfg.backgroundImagePath}")`;
+    container.appendChild(this.backdropLayerEl);
+
+    // 2. Garage UI Overlay Layer above transparent WebGL <canvas> (z-index: 20)
     this.root = document.createElement('div');
     this.root.className = 'garage-ui-root hidden';
     this.root.dataset.garage = 'root';
@@ -455,6 +464,7 @@ export class GarageUI {
 
   public setVisible(visible: boolean): void {
     this.visible = visible;
+    this.backdropLayerEl.classList.toggle('hidden', !visible);
     this.root.classList.toggle('hidden', !visible);
     if (visible) {
       this.setSpotlightFlicker(1);
@@ -526,6 +536,7 @@ export class GarageUI {
 
   public dispose(): void {
     this.setVisible(false);
+    this.backdropLayerEl.remove();
     this.root.remove();
   }
 }

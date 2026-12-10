@@ -72,10 +72,9 @@ export class GarageVisual {
   ) {
     const cfg = GAME_CONFIG.garage;
 
-    // 1. Deep tactical showroom scene matching Pause Showroom
+    // 1. Transparent 3D showroom scene so the custom unlit Garage hangar backdrop shines cleanly behind the tank
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(cfg.backgroundColor);
-    this.scene.fog = new THREE.FogExp2(cfg.backgroundColor, 0.045);
+    this.scene.background = null;
     if (environmentTexture) {
       this.scene.environment = environmentTexture;
     }
@@ -166,7 +165,6 @@ export class GarageVisual {
    * viewport, scissor state, and clear color.
    */
   public render(renderer: THREE.WebGLRenderer): void {
-    const cfg = GAME_CONFIG.garage;
     renderer.getSize(this.tmpRendererSize);
     const fullWidth = Math.max(1, Math.round(this.tmpRendererSize.x));
     const fullHeight = Math.max(1, Math.round(this.tmpRendererSize.y));
@@ -178,10 +176,10 @@ export class GarageVisual {
     renderer.getClearColor(this.tmpPrevClearColor);
     const prevClearAlpha = renderer.getClearAlpha();
 
-    // Step 1: Clear entire full-screen canvas to dark showroom background
+    // Step 1: Clear entire full-screen canvas to transparent alpha so Garage backdrop image shows behind 3D tank
     renderer.setScissorTest(false);
     renderer.setViewport(0, 0, fullWidth, fullHeight);
-    renderer.setClearColor(cfg.backgroundColor, 1);
+    renderer.setClearColor(0x000000, 0);
     renderer.clear(true, true, true);
 
     // Step 2: Render 3D scene centered strictly inside the left viewport

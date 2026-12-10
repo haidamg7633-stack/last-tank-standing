@@ -385,6 +385,8 @@ export interface MapGroundTilingConfig {
   readonly yOffset: number;
   /** Subtle per-tile brightness jitter around #ffffff (e.g. 0.035 -> 0.965..1.035; 0 disables) */
   readonly subtleColorJitter: number;
+  /** Perceptual sRGB ground surface brightness multiplier (e.g. 0.8 = 20% darker ground only, 1.0 = original) */
+  readonly surfaceBrightness: number;
 }
 
 /**
@@ -399,6 +401,7 @@ export const MAP_GROUND_TILING_CONFIG: Record<MapId, MapGroundTilingConfig> = {
     tileHeightScale: 0.3,
     yOffset: 0,
     subtleColorJitter: 0.035,
+    surfaceBrightness: 0.7,
   },
   'rung-ram': {
     tileWorldSize: 16.5,
@@ -407,6 +410,7 @@ export const MAP_GROUND_TILING_CONFIG: Record<MapId, MapGroundTilingConfig> = {
     tileHeightScale: 0.24,
     yOffset: 0,
     subtleColorJitter: 0.035,
+    surfaceBrightness: 0.7,
   },
   'sa-mac': {
     tileWorldSize: 16.5,
@@ -415,8 +419,399 @@ export const MAP_GROUND_TILING_CONFIG: Record<MapId, MapGroundTilingConfig> = {
     tileHeightScale: 0.35,
     yOffset: 0,
     subtleColorJitter: 0.035,
+    surfaceBrightness: 0.7,
   },
 };
+
+export type TrackDustBiomeKey = 'jungle' | 'desert' | 'moon';
+
+export const MAP_ID_TO_TRACK_DUST_BIOME: Record<MapId, TrackDustBiomeKey> = {
+  'rung-ram': 'jungle',
+  'sa-mac': 'desert',
+  'mat-trang': 'moon',
+};
+
+export interface TrackDustBiomeConfig {
+  /** Randomized volumetric dust plume palette (sRGB hex strings) */
+  readonly plumeColors: readonly string[];
+  /** Randomized kicked-up grit / soil / pebble palette (sRGB hex strings) */
+  readonly gritColors: readonly string[];
+  /** Optional wet-mud dust plume palette when driving inside Jungle mud patches */
+  readonly mudPlumeColors?: readonly string[];
+  /** Optional wet-mud grit palette (`#2b1e14`) when driving inside Jungle mud patches */
+  readonly mudGritColors?: readonly string[];
+  /** Plume opacity multiplier while in Jungle mud (reduces dry puffiness) */
+  readonly mudPlumeOpacityMult: number;
+  /** Plume size multiplier while in Jungle mud */
+  readonly mudPlumeScaleMult: number;
+  /** Grit emission rate multiplier while churning through Jungle mud */
+  readonly mudGritRateMult: number;
+  /** Layer 1 base dust plumes spawned per second at reference cruise speed (across 4 emitters) */
+  readonly plumeRatePerSec: number;
+  /** Layer 2 base grit shards spawned per second at reference cruise speed */
+  readonly gritRatePerSec: number;
+  /** Layer 1 dust plume lifetime range (seconds) */
+  readonly plumeLifetimeMin: number;
+  readonly plumeLifetimeMax: number;
+  /** Layer 1 base world quad size (meters) before 0.55x -> 2.1x growth curve */
+  readonly plumeBaseSizeMin: number;
+  readonly plumeBaseSizeMax: number;
+  readonly plumeScaleStart: number;
+  readonly plumeScaleEnd: number;
+  /** Peak opacity of dust plumes (0..1) */
+  readonly plumeOpacity: number;
+  /** Exponential air drag coefficient (1/s) decelerating plumes smoothly */
+  readonly plumeDrag: number;
+  /** Initial gentle vertical lift range (m/s) */
+  readonly plumeLiftMin: number;
+  readonly plumeLiftMax: number;
+  /** Subtle gravity settling on dust clouds (m/s^2) */
+  readonly plumeGravity: number;
+  /** Backward kick speed multiplier relative to tank speed */
+  readonly plumeBackSpeedFactor: number;
+  /** Lateral outward flare speed away from left/right treads (m/s) */
+  readonly plumeOutwardSpeedMin: number;
+  readonly plumeOutwardSpeedMax: number;
+  /** Plume slow organic rotation speed range (rad/s) */
+  readonly plumeRotSpeedMin: number;
+  readonly plumeRotSpeedMax: number;
+  /** Layer 2 parabolic gravity (m/s^2; Moon ~0.35x Earth) */
+  readonly gritGravity: number;
+  readonly gritLifetimeMin: number;
+  readonly gritLifetimeMax: number;
+  readonly gritSizeMin: number;
+  readonly gritSizeMax: number;
+  readonly gritOpacity: number;
+  readonly gritUpSpeedMin: number;
+  readonly gritUpSpeedMax: number;
+  readonly gritBackSpeedFactor: number;
+  readonly gritOutwardSpeedMin: number;
+  readonly gritOutwardSpeedMax: number;
+  /** Ambient wind drift speed along map wind direction (m/s, Desert) */
+  readonly windDriftBaseSpeed: number;
+  /** Additional wind drift speed at peak Sandstorm (m/s, Desert) */
+  readonly windDriftStormSpeed: number;
+  /** Extra plume opacity multiplier during peak Sandstorm */
+  readonly stormOpacityBoost: number;
+  /** Extra emission rate multiplier during peak Sandstorm */
+  readonly stormRateBoost: number;
+}
+
+/**
+ * Data-driven configuration for the 2-layer procedural Billboard Track Dust VFX (`TrackDustVfx`).
+ * Tuned per biome (`jungle`, `desert`, `moon`) so dust hugs and naturally softens both side treads
+ * while maintaining strict 60 FPS via fixed GPU-instanced Object Pools.
+ */
+export const TRACK_DUST_CONFIG = {
+  pool: {
+    /** Layer 1 volumetric dust plume pool capacity (~140–180) */
+    plumeCapacity: 168,
+    /** Layer 2 kicked-up grit/clod shard pool capacity (~80–100) */
+    gritCapacity: 96,
+    /** Render orders strictly above ground decals (TankTrackMarks=3, ScorchMarks=3) */
+    plumeRenderOrder: 5,
+    gritRenderOrder: 6,
+    /** View-space pull toward camera (fraction of quad size) to prevent harsh y=0 ground slicing */
+    plumeDepthBiasFactor: 0.28,
+    gritDepthBiasFactor: 0.22,
+  },
+  emitters: {
+    /** Fraction of measured hull Box3 half-width placing emitters along outer edge of treads */
+    trackOuterWidthRatio: 0.94,
+    /** Fraction of measured hull Box3 half-length for mid-flank emitters (negative = toward rear) */
+    midFlankZRatio: -0.14,
+    /** Fraction of measured hull Box3 half-length for rear-sprocket emitters */
+    rearTrackZRatio: -0.82,
+    /** Spawn height range hugging lower wheels/treads (meters) */
+    emitHeightMin: 0.08,
+    emitHeightMax: 0.22,
+    /** Slight longitudinal & lateral jitter so emission looks organic rather than beaded */
+    jitterXZ: 0.14,
+    /** Probability share of particles emitted from mid-flank vs rear-track (0.46 = strong side hug) */
+    midFlankWeight: 0.46,
+    /** Fallback hull half-dimensions if Box3 is empty before model load */
+    fallbackHalfWidth: 0.92,
+    fallbackHalfLength: 1.45,
+  },
+  driving: {
+    /** Below this actual speed (m/s), stop emitting new dust particles */
+    stopSpeedThreshold: 0.15,
+    /** Reference cruise speed (m/s) matching Player base moveSpeed */
+    referenceSpeed: 6.375,
+    /** Fast fade-in share of plume lifetime (first 12%), remaining 88% fades ease-out */
+    plumeFadeInFraction: 0.12,
+    /** Emission rate & kick boosts during Dash (`Xung kích`) */
+    dashPlumeRateMult: 2.35,
+    dashGritRateMult: 2.45,
+    dashVelocityMult: 1.42,
+    dashSizeMult: 1.16,
+    /** Emission boost while accelerating or post-dash boosted */
+    accelThreshold: 4.0,
+    accelRateBonus: 0.45,
+    postDashRateMult: 1.38,
+    /** Sharp turn detection (rad/s) -> denser outer-track spray & centrifugal fling */
+    turnAngularThreshold: 1.15,
+    turnMaxAngularRef: 4.6,
+    turnMaxRateBonus: 0.72,
+    turnOuterSideShare: 0.7,
+    turnCentrifugalFlingSpeed: 1.85,
+  },
+  jungle: {
+    plumeColors: ['#8f7b62', '#78654e', '#a18e73'] as readonly string[],
+    gritColors: ['#574634', '#6b5843'] as readonly string[],
+    mudPlumeColors: ['#4a3524', '#3a281b', '#573f2b'] as readonly string[],
+    mudGritColors: ['#2b1e14', '#22170f', '#38271a'] as readonly string[],
+    mudPlumeOpacityMult: 0.78,
+    mudPlumeScaleMult: 0.86,
+    mudGritRateMult: 1.55,
+    plumeRatePerSec: 32,
+    gritRatePerSec: 26,
+    plumeLifetimeMin: 0.42,
+    plumeLifetimeMax: 0.68,
+    plumeBaseSizeMin: 0.4,
+    plumeBaseSizeMax: 0.58,
+    plumeScaleStart: 0.55,
+    plumeScaleEnd: 1.85,
+    plumeOpacity: 0.46,
+    plumeDrag: 3.9,
+    plumeLiftMin: 0.3,
+    plumeLiftMax: 0.62,
+    plumeGravity: 1.05,
+    plumeBackSpeedFactor: 0.24,
+    plumeOutwardSpeedMin: 0.28,
+    plumeOutwardSpeedMax: 0.62,
+    plumeRotSpeedMin: 0.45,
+    plumeRotSpeedMax: 1.15,
+    gritGravity: 14.5,
+    gritLifetimeMin: 0.26,
+    gritLifetimeMax: 0.46,
+    gritSizeMin: 0.075,
+    gritSizeMax: 0.135,
+    gritOpacity: 0.88,
+    gritUpSpeedMin: 1.55,
+    gritUpSpeedMax: 2.65,
+    gritBackSpeedFactor: 0.42,
+    gritOutwardSpeedMin: 0.48,
+    gritOutwardSpeedMax: 1.2,
+    windDriftBaseSpeed: 0,
+    windDriftStormSpeed: 0,
+    stormOpacityBoost: 0,
+    stormRateBoost: 0,
+  } as TrackDustBiomeConfig,
+  desert: {
+    plumeColors: ['#edd59e', '#dec07e', '#f3dfae'] as readonly string[],
+    gritColors: ['#c4984c', '#b0843c'] as readonly string[],
+    mudPlumeOpacityMult: 1.0,
+    mudPlumeScaleMult: 1.0,
+    mudGritRateMult: 1.0,
+    plumeRatePerSec: 36,
+    gritRatePerSec: 30,
+    plumeLifetimeMin: 0.68,
+    plumeLifetimeMax: 1.08,
+    plumeBaseSizeMin: 0.44,
+    plumeBaseSizeMax: 0.64,
+    plumeScaleStart: 0.55,
+    plumeScaleEnd: 2.05,
+    plumeOpacity: 0.48,
+    plumeDrag: 2.7,
+    plumeLiftMin: 0.4,
+    plumeLiftMax: 0.78,
+    plumeGravity: 0.36,
+    plumeBackSpeedFactor: 0.26,
+    plumeOutwardSpeedMin: 0.34,
+    plumeOutwardSpeedMax: 0.75,
+    plumeRotSpeedMin: 0.5,
+    plumeRotSpeedMax: 1.3,
+    gritGravity: 13.5,
+    gritLifetimeMin: 0.3,
+    gritLifetimeMax: 0.52,
+    gritSizeMin: 0.068,
+    gritSizeMax: 0.12,
+    gritOpacity: 0.88,
+    gritUpSpeedMin: 1.65,
+    gritUpSpeedMax: 2.8,
+    gritBackSpeedFactor: 0.45,
+    gritOutwardSpeedMin: 0.55,
+    gritOutwardSpeedMax: 1.35,
+    windDriftBaseSpeed: 0.85,
+    windDriftStormSpeed: 3.6,
+    stormOpacityBoost: 0.16,
+    stormRateBoost: 0.28,
+  } as TrackDustBiomeConfig,
+  moon: {
+    plumeColors: ['#dce4ee', '#bfc9d6', '#cfd8e4'] as readonly string[],
+    gritColors: ['#d4dde8', '#98a6b6'] as readonly string[],
+    mudPlumeOpacityMult: 1.0,
+    mudPlumeScaleMult: 1.0,
+    mudGritRateMult: 1.0,
+    plumeRatePerSec: 34,
+    gritRatePerSec: 28,
+    plumeLifetimeMin: 0.76,
+    plumeLifetimeMax: 1.22,
+    plumeBaseSizeMin: 0.42,
+    plumeBaseSizeMax: 0.62,
+    plumeScaleStart: 0.55,
+    plumeScaleEnd: 1.98,
+    plumeOpacity: 0.44,
+    plumeDrag: 2.15,
+    plumeLiftMin: 0.52,
+    plumeLiftMax: 0.92,
+    plumeGravity: 0.36,
+    plumeBackSpeedFactor: 0.28,
+    plumeOutwardSpeedMin: 0.45,
+    plumeOutwardSpeedMax: 0.92,
+    plumeRotSpeedMin: 0.35,
+    plumeRotSpeedMax: 0.95,
+    gritGravity: 5.05,
+    gritLifetimeMin: 0.64,
+    gritLifetimeMax: 1.12,
+    gritSizeMin: 0.072,
+    gritSizeMax: 0.13,
+    gritOpacity: 0.86,
+    gritUpSpeedMin: 2.05,
+    gritUpSpeedMax: 3.25,
+    gritBackSpeedFactor: 0.46,
+    gritOutwardSpeedMin: 0.55,
+    gritOutwardSpeedMax: 1.25,
+    windDriftBaseSpeed: 0,
+    windDriftStormSpeed: 0,
+    stormOpacityBoost: 0,
+    stormRateBoost: 0,
+  } as TrackDustBiomeConfig,
+} as const;
+
+export interface TrackRimDustBiomeConfig {
+  /** Subtle desaturated stylized dust colors matching terrain */
+  readonly colors: readonly string[];
+  /** Optional wet-mud palette when driving inside Jungle mud patches */
+  readonly mudColors?: readonly string[];
+  /** Peak micro-dust opacity (airy 0.42–0.55, never muddy/opaque) */
+  readonly opacity: number;
+  /** Size scale multiplier for this biome */
+  readonly scale: number;
+  /** Extra opacity lift during peak Desert sandstorm */
+  readonly stormOpacityBoost: number;
+}
+
+/**
+ * Data-driven configuration for `TrackRimMicroDust` — World-Space stylized micro-puffs
+ * hugging strictly along the bottom outer edge of both tank treads (zero static meshes,
+ * zero wide lateral sprawl, fast 0.18–0.32s pop-swell-shrink morphing).
+ */
+export const TRACK_RIM_DUST_CONFIG = {
+  /** Pool capacity dedicated to rim micro-dust particles inside TrackDustVfx */
+  poolCapacity: 112,
+  /** Maximum outward protrusion past measured Box3 track edge (0.04–0.08m — tucked strictly along wheel rim) */
+  lateralOffset: 0.055,
+  /** Tiny lateral jitter (meters) so puffs stay tightly hugged against the tread edge */
+  lateralJitter: 0.025,
+  /** Fraction of measured hull Box3 length spanned by the track contact run */
+  railLengthRatio: 0.92,
+  /** Very low spawn height range (meters) softening only the bottom 25–35% wheel-ground contact */
+  heightOffset: {
+    min: 0.04,
+    max: 0.16,
+  },
+  /** Compact world diameter before per-particle 0.6x–1.35x randomization (meters) */
+  scale: {
+    base: 0.25,
+    minMult: 0.6,
+    maxMult: 1.35,
+    /** Quick pop-swell peak factor (~26% life) then shrinks away cleanly */
+    startRatio: 0.72,
+    peakRatio: 1.18,
+    endRatio: 0.26,
+  },
+  /** Global opacity multiplier (biome opacity stays in 0.42–0.55 range) */
+  opacity: 1.0,
+  /** Ultra-short World-Space lifetime so puffs continuously morph and break apart (seconds) */
+  lifetime: {
+    min: 0.18,
+    max: 0.32,
+  },
+  /** Jittered non-uniform spawn cadence (seconds between bursts per track side at cruise speed) */
+  spawn: {
+    baseIntervalSec: 0.032,
+    jitterMinMult: 0.45,
+    jitterMaxMult: 1.65,
+    /** Chance to spawn a tiny 2-puff micro-cluster instead of 1 for uneven bumpy variety */
+    doubleClusterChance: 0.35,
+    /** Gentle backward drift factor relative to tank speed */
+    backSpeedFactor: 0.14,
+    /** Minimal outward nudge (m/s) so rim puffs never flare out into wide side bars */
+    outwardSpeedMax: 0.16,
+    /** Gentle vertical lift (m/s) keeping dust strictly below y = 0.20 */
+    upSpeedMin: 0.08,
+    upSpeedMax: 0.24,
+  },
+  /** Render order right above ground tread decals (3) */
+  renderOrder: 5,
+  depthBiasFactor: 0.24,
+  colors: {
+    jungle: ['#8f7b62', '#78654e', '#a18e73'] as readonly string[],
+    jungleMud: ['#3d2b1d', '#2e1f14', '#4d3726'] as readonly string[],
+    desert: ['#edd59e', '#dec07e'] as readonly string[],
+    moon: ['#dce4ee', '#bfc9d6'] as readonly string[],
+  },
+  jungle: {
+    colors: ['#8f7b62', '#78654e', '#a18e73'] as readonly string[],
+    mudColors: ['#3d2b1d', '#2e1f14', '#4d3726'] as readonly string[],
+    opacity: 0.46,
+    scale: 1.0,
+    stormOpacityBoost: 0,
+  } as TrackRimDustBiomeConfig,
+  desert: {
+    colors: ['#edd59e', '#dec07e'] as readonly string[],
+    opacity: 0.5,
+    scale: 1.05,
+    stormOpacityBoost: 0.08,
+  } as TrackRimDustBiomeConfig,
+  moon: {
+    colors: ['#dce4ee', '#bfc9d6'] as readonly string[],
+    opacity: 0.44,
+    scale: 1.02,
+    stormOpacityBoost: 0,
+  } as TrackRimDustBiomeConfig,
+} as const;
+
+/**
+ * Data-driven configuration for Player tank chassis-mounted GLSL Headlight Beams (`PlayerVisual.ts`).
+ * Uses a custom unlit AdditiveBlending ShaderMaterial with exact perspective-correct trapezoid UV math
+ * for 100% symmetrical left-right optical falloff and a focused lamp-origin hotspot.
+ */
+export const HEADLIGHT_CONFIG = {
+  /** Forward beam reach from headlamp lens (meters) */
+  length: 4.5,
+  /** Width right at headlamp cluster (`v = 0`, meters) */
+  nearWidth: 0.36,
+  /** Wide flared fan width at far tip (`v = 1`, 1.5x widened sweeping cone, meters) */
+  farWidth: 5.18,
+  /** Default beam opacity (0.38–0.50 keeps ground readable without white-out) */
+  opacity: 0.44,
+  /** Per-map opacity tuning matching biome ground brightness */
+  opacityByMap: {
+    'mat-trang': 0.48,
+    'rung-ram': 0.44,
+    'sa-mac': 0.34,
+  } as Record<MapId, number>,
+  /** Warm bright white-yellow core near lamp lens */
+  coreColor: '#fff7d6',
+  /** Softer pale warm yellow toward outer edges & far tip */
+  edgeColor: '#ffe5a3',
+  /** Beam height at lamp lens (`v = 0`, meters) sloping gently down toward ground */
+  yStart: 0.24,
+  /** Beam height at far tip (`v = 1`, safely above floor decals y = 0.055–0.062) */
+  yEnd: 0.09,
+  /** Symmetrical lateral spacing of left & right headlamps from chassis centerline (meters) */
+  sideOffset: 0.46,
+  /** Longitudinal offset relative to measured hull Box3 front (`max.z`, negative tucks right onto lens) */
+  forwardInset: -0.06,
+  /** Fallback forward Z offset if hull Box3 is unavailable */
+  fallbackForwardOffset: 1.24,
+  /** Longitudinal & lateral subdivision segments for smooth tapered trapezoid mesh */
+  segmentsX: 16,
+  segmentsZ: 12,
+} as const;
 
 export interface MapWorldThemeConfig {
   readonly backgroundColor: number;
@@ -709,6 +1104,12 @@ export const GAME_CONFIG = {
 
   /** Per-map `InstancedMesh` Ground Grid Tiling parameters (moon, jungle, desert) */
   mapGroundTiling: MAP_GROUND_TILING_CONFIG,
+
+  /** Per-map procedural 2-layer Track Dust VFX configuration (jungle, desert, moon) */
+  trackDust: TRACK_DUST_CONFIG,
+
+  /** Per-map World-Space stylized TrackRimMicroDust configuration (jungle, desert, moon) */
+  trackRimDust: TRACK_RIM_DUST_CONFIG,
 
   /** Data-driven per-map environmental mechanics, enemy spawn weights, & atmospheric VFX */
   mapEnvironment: {
@@ -1198,6 +1599,7 @@ export const GAME_CONFIG = {
       maxNumber: 99,
     },
     /** Reuses Pause showroom dark palette, turntable & 5s double-flicker spotlight system */
+    backgroundImagePath: './assets/textures/ui/garage-bg.svg',
     backgroundColor: 0x070a0f,
     floorShadowOpacity: 0.45,
     pedestalColor: 0x262f3a,
@@ -3260,20 +3662,7 @@ export const GAME_CONFIG = {
         'sa-mac': [0xd4a35d, 0xc2955e, 0xe7c896] as readonly number[],
       } as Record<MapId, readonly number[]>,
     },
-    headlights: {
-      groundY: 0.14,
-      forwardOffset: 1.24,
-      sideOffset: 0.48,
-      length: 7.9,
-      nearWidth: 0.54,
-      farWidth: 3.45,
-      color: 0xfff5cc,
-      opacityByMap: {
-        'mat-trang': 0.52,
-        'rung-ram': 0.48,
-        'sa-mac': 0.28,
-      } as Record<MapId, number>,
-    },
+    headlights: HEADLIGHT_CONFIG,
     battleLighting: {
       /** Smooth 11% intensity dim (within 10%-12%) when 500-kill Red Zone starts shrinking */
       zoneDimRatio: 0.11,

@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 import type { MapId } from '../../config/assetsManifest';
-import { GAME_CONFIG } from '../../config/gameConfig';
+import {
+  GAME_CONFIG,
+  HEADLIGHT_CONFIG,
+  TRACK_DUST_CONFIG,
+  TRACK_RIM_DUST_CONFIG,
+} from '../../config/gameConfig';
 import type { AssetLoader } from '../../utils/AssetLoader';
 import {
   MODULE_ID_TO_PREFIX,
@@ -22,66 +27,128 @@ interface CachedTankMaterial {
   readonly baseTransparent: boolean;
 }
 
-function createHeadlightConeTexture(): THREE.CanvasTexture {
-  const width = 128;
-  const height = 256;
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    ctx.clearRect(0, 0, width, height);
+const HEADLIGHT_BEAM_VERT = /* glsl */ `
+  varying vec2 vUv;
+  varying vec3 vLocalPos;
 
-    // Longitudinal falloff: crisp bright warm beam near lens fading cleanly forward
-    const vGrad = ctx.createLinearGradient(0, height, 0, 0);
-    vGrad.addColorStop(0.0, 'rgba(255, 253, 235, 1.0)');
-    vGrad.addColorStop(0.18, 'rgba(255, 247, 205, 0.85)');
-    vGrad.addColorStop(0.55, 'rgba(254, 240, 138, 0.44)');
-    vGrad.addColorStop(0.84, 'rgba(254, 240, 138, 0.14)');
-    vGrad.addColorStop(1.0, 'rgba(254, 240, 138, 0.0)');
-    ctx.fillStyle = vGrad;
-    ctx.fillRect(0, 0, width, height);
-
-    // Soft lateral beam feathering so cone edges never look harsh
-    ctx.globalCompositeOperation = 'destination-in';
-    const hGrad = ctx.createLinearGradient(0, 0, width, 0);
-    hGrad.addColorStop(0.0, 'rgba(255, 255, 255, 0.0)');
-    hGrad.addColorStop(0.24, 'rgba(255, 255, 255, 0.85)');
-    hGrad.addColorStop(0.5, 'rgba(255, 255, 255, 1.0)');
-    hGrad.addColorStop(0.76, 'rgba(255, 255, 255, 0.85)');
-    hGrad.addColorStop(1.0, 'rgba(255, 255, 255, 0.0)');
-    ctx.fillStyle = hGrad;
-    ctx.fillRect(0, 0, width, height);
+  void main() {
+    vUv = uv;
+    vLocalPos = position;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
   }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.needsUpdate = true;
-  return tex;
-}
+`;
 
+const HEADLIGHT_BEAM_FRAG = /* glsl */ `
+  uniform float uLength;
+  uniform float uNearWidth;
+  uniform float uFarWidth;
+  uniform float uOpacity;
+  uniform vec3 uCoreColor;
+  uniform vec3 uEdgeColor;
+
+  varying vec2 vUv;
+  varying vec3 vLocalPos;
+
+  void main() {
+    if (uOpacity <= 0.002) discard;
+
+    // Exact perspective-correct trapezoid coordinates derived from linear local (x, z)
+    // Guarantees 100% symmetrical u in [0, 1] (0 = left, 0.5 = exact center, 1 = right)
+    // and v in [0, 1] (0 = lamp lens, 1 = far tip) with ZERO diagonal triangle distortion.
+    float v = clamp(vLocalPos.z / max(0.001, uLength), 0.0, 1.0);
+    float widthAtV = mix(uNearWidth, uFarWidth, v);
+    float u = 0.5 + vLocalPos.x / max(0.001, widthAtV);
+    if (u <= 0.0 || u >= 1.0) discard;
+
+    // 1. Longitudinal falloff along v: strongest near lamp (v = 0..0.12), smooth pow decay to 0 at v = 1
+    float lensOnset = smoothstep(0.0, 0.025, v);
+    float longDecay = pow(1.0 - v, 1.8);
+    float nearBoost = 1.0 + 0.32 * (1.0 - smoothstep(0.0, 0.14, v));
+    float longitudinal = lensOnset * longDecay * nearBoost;
+
+    // 2. Symmetrical lateral falloff along u: brightest on center axis (u = 0.5), filling out the wide cone cleanly
+    float distFromCenter = abs(u - 0.5) * 2.0;
+    float edgeSoftBase = 1.0 - smoothstep(0.14, 1.0, distFromCenter);
+    float lateral = pow(edgeSoftBase, mix(1.05, 1.48, v));
+
+    // Subtle rounded outer fan arc so far corners dissolve smoothly without a flat rectangular cutoff
+    float fanRadius = length(vec2((u - 0.5) * 0.92, v));
+    float arcEnvelope = 1.0 - smoothstep(0.74, 1.02, fanRadius);
+
+    // 3. Lamp origin hotspot concentrated right at (u = 0.5, v = 0.0) so beam anchors cleanly to the lens
+    vec2 hotDelta = vec2((u - 0.5) * 2.4, (v - 0.018) * 6.8);
+    float hotspot = exp(-dot(hotDelta, hotDelta) * 2.5) * 0.72 * edgeSoftBase;
+
+    float intensity = longitudinal * lateral * arcEnvelope + hotspot;
+    float alpha = clamp(intensity * uOpacity, 0.0, 0.95);
+    if (alpha <= 0.003) discard;
+
+    // Optical color transition: warm bright white-yellow core near lamp -> soft warm yellow outward
+    float colorT = clamp(v * 0.85 + distFromCenter * 0.35 - hotspot * 0.45, 0.0, 1.0);
+    vec3 beamColor = mix(uCoreColor, uEdgeColor, colorT);
+
+    gl_FragColor = vec4(beamColor, alpha);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }
+`;
+
+/**
+ * Builds a cleanly subdivided symmetrical tapered trapezoid beam geometry in chassis local space:
+ * - Near edge at `z = 0`, `y = yStart`, width `nearWidth` (`vUv.y = 0`)
+ * - Far edge at `z = length`, `y = yEnd`, width `farWidth` (`vUv.y = 1`)
+ * - Explicit UV mapping: `u = 0` left edge, `u = 0.5` center axis, `u = 1` right edge.
+ */
 function createHeadlightTrapezoidGeometry(
   nearWidth: number,
   farWidth: number,
-  length: number
+  length: number,
+  yStart: number,
+  yEnd: number,
+  segX: number,
+  segZ: number
 ): THREE.BufferGeometry {
-  const halfNear = nearWidth * 0.5;
-  const halfFar = farWidth * 0.5;
-  const positions = new Float32Array([
-    -halfNear, 0, 0,
-    halfNear, 0, 0,
-    halfFar, 0, length,
-    -halfFar, 0, length,
-  ]);
-  const uvs = new Float32Array([
-    0, 0,
-    1, 0,
-    1, 1,
-    0, 1,
-  ]);
+  const cols = Math.max(2, segX);
+  const rows = Math.max(2, segZ);
+  const vertCount = (cols + 1) * (rows + 1);
+  const positions = new Float32Array(vertCount * 3);
+  const uvs = new Float32Array(vertCount * 2);
+  const indices: number[] = [];
+
+  let pIdx = 0;
+  let uvIdx = 0;
+  for (let iz = 0; iz <= rows; iz++) {
+    const v = iz / rows; // 0 at lamp lens, 1 at far tip
+    const z = v * length;
+    const y = yStart + (yEnd - yStart) * v;
+    const halfW = (nearWidth + (farWidth - nearWidth) * v) * 0.5;
+
+    for (let ix = 0; ix <= cols; ix++) {
+      const u = ix / cols; // 0 left edge, 0.5 center axis, 1 right edge
+      const x = (u - 0.5) * 2 * halfW;
+      positions[pIdx++] = x;
+      positions[pIdx++] = y;
+      positions[pIdx++] = z;
+      uvs[uvIdx++] = u;
+      uvs[uvIdx++] = v;
+    }
+  }
+
+  for (let iz = 0; iz < rows; iz++) {
+    for (let ix = 0; ix < cols; ix++) {
+      const a = iz * (cols + 1) + ix;
+      const b = a + 1;
+      const c = a + (cols + 1);
+      const d = c + 1;
+      indices.push(a, c, b, b, c, d);
+    }
+  }
+
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
-  geo.setIndex([0, 2, 1, 0, 3, 2]);
-  geo.computeVertexNormals();
+  geo.setIndex(indices);
+  geo.computeBoundingSphere();
   return geo;
 }
 
@@ -122,11 +189,11 @@ export class PlayerVisual {
   // SPD-03 Breakthrough (`Hấp Thụ Năng Lượng`): 3-blade emerald suction vortex under tank during 3s immortality
   private readonly siphonVortexGroup = new THREE.Group();
   private readonly siphonVortexMat: THREE.MeshBasicMaterial;
-  // Fake tank headlight cones (2 flat trapezoidal AdditiveBlending planes aligned to hull bodyAngle)
-  private readonly headlightsGroup = new THREE.Group();
-  private readonly headlightTexture: THREE.CanvasTexture;
+  // Symmetrical GLSL Headlight Beams mounted strictly as children of chassis hull (`p-duoi`)
+  private readonly headlightsMount = new THREE.Group();
+  private readonly headlightBeams: [THREE.Mesh, THREE.Mesh];
   private readonly headlightGeo: THREE.BufferGeometry;
-  private readonly headlightMat: THREE.MeshBasicMaterial;
+  private readonly headlightMat: THREE.ShaderMaterial;
   private readonly shieldHaloMesh: THREE.Mesh;
   private readonly tankMaterials: CachedTankMaterial[] = [];
   private invulnTransparencyActive = false;
@@ -140,12 +207,38 @@ export class PlayerVisual {
   private turretIsChildOfHull = false;
   private readonly tankController: TankModelController;
 
-  // Measured real base-hull Box3 footprint & center anchor (in hullRef local space) for LevelUpPillarVfx
+  // Measured real base-hull Box3 footprint & center anchor (in hullRef local space) for LevelUpPillarVfx & TrackDustVfx
   private levelUpHullRef: THREE.Object3D | null = null;
   private readonly levelUpCenterInHullLocal = new THREE.Vector3();
   private readonly levelUpForwardInHullLocal = new THREE.Vector3(0, 0, 1);
   private readonly tmpVfxCenterWorld = new THREE.Vector3();
   private readonly tmpVfxForwardWorld = new THREE.Vector3();
+  /** 4 track dust emitter anchors in `hullRef` local space: [0]=side-1 mid, [1]=side-1 rear, [2]=side+1 mid, [3]=side+1 rear */
+  private readonly trackEmittersInHullLocal: readonly [
+    THREE.Vector3,
+    THREE.Vector3,
+    THREE.Vector3,
+    THREE.Vector3,
+  ] = [
+    new THREE.Vector3(),
+    new THREE.Vector3(),
+    new THREE.Vector3(),
+    new THREE.Vector3(),
+  ];
+  /** 4 tight outer track-rim rail endpoints in `hullRef` local space: [0]=side-1 rear, [1]=side-1 front, [2]=side+1 rear, [3]=side+1 front */
+  private readonly trackRimRailsInHullLocal: readonly [
+    THREE.Vector3,
+    THREE.Vector3,
+    THREE.Vector3,
+    THREE.Vector3,
+  ] = [
+    new THREE.Vector3(),
+    new THREE.Vector3(),
+    new THREE.Vector3(),
+    new THREE.Vector3(),
+  ];
+  private hasCalibratedTrackEmitters = false;
+  private readonly tmpTrackEmitterWorld = new THREE.Vector3();
 
   private readonly unsubUnlock: () => void;
   private readonly unsubReset: () => void;
@@ -332,35 +425,50 @@ export class PlayerVisual {
     this.siphonVortexGroup.visible = false;
     this.root.add(this.siphonVortexGroup);
 
-    // Fake Headlight Cones: 2 trapezoidal ground-skimming beams mounted at hull front (`y = 0.12`, zero Three.js Light)
-    const hlCfg = GAME_CONFIG.visualPolish.headlights;
-    this.headlightTexture = createHeadlightConeTexture();
+    // Symmetrical Custom GLSL Headlight Beams mounted directly under chassis hull (`p-duoi`, never turret)
+    const hlCfg = HEADLIGHT_CONFIG;
     this.headlightGeo = createHeadlightTrapezoidGeometry(
       hlCfg.nearWidth,
       hlCfg.farWidth,
-      hlCfg.length
+      hlCfg.length,
+      hlCfg.yStart,
+      hlCfg.yEnd,
+      hlCfg.segmentsX,
+      hlCfg.segmentsZ
     );
-    this.headlightMat = new THREE.MeshBasicMaterial({
-      map: this.headlightTexture,
-      color: hlCfg.color,
+    this.headlightMat = new THREE.ShaderMaterial({
+      vertexShader: HEADLIGHT_BEAM_VERT,
+      fragmentShader: HEADLIGHT_BEAM_FRAG,
+      uniforms: {
+        uLength: { value: hlCfg.length },
+        uNearWidth: { value: hlCfg.nearWidth },
+        uFarWidth: { value: hlCfg.farWidth },
+        uOpacity: { value: hlCfg.opacityByMap['rung-ram'] ?? hlCfg.opacity },
+        uCoreColor: { value: new THREE.Color(hlCfg.coreColor) },
+        uEdgeColor: { value: new THREE.Color(hlCfg.edgeColor) },
+      },
       transparent: true,
-      opacity: hlCfg.opacityByMap['rung-ram'],
-      blending: THREE.AdditiveBlending,
-      side: THREE.DoubleSide,
       depthWrite: false,
+      depthTest: true,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
     });
-    for (let side = -1; side <= 1; side += 2) {
-      const cone = new THREE.Mesh(this.headlightGeo, this.headlightMat);
-      cone.position.set(side * hlCfg.sideOffset, 0, hlCfg.forwardOffset);
-      cone.renderOrder = 3;
-      this.headlightsGroup.add(cone);
+    const leftBeam = new THREE.Mesh(this.headlightGeo, this.headlightMat);
+    leftBeam.position.set(-hlCfg.sideOffset, 0, hlCfg.fallbackForwardOffset);
+    leftBeam.rotation.set(0, 0, 0);
+    leftBeam.renderOrder = 3;
+    const rightBeam = new THREE.Mesh(this.headlightGeo, this.headlightMat);
+    rightBeam.position.set(hlCfg.sideOffset, 0, hlCfg.fallbackForwardOffset);
+    rightBeam.rotation.set(0, 0, 0);
+    rightBeam.renderOrder = 3;
+    this.headlightBeams = [leftBeam, rightBeam];
+    this.headlightsMount.add(leftBeam, rightBeam);
+
+    if (this.hullNode) {
+      this.hullNode.add(this.headlightsMount);
+    } else {
+      this.modelSlot.add(this.headlightsMount);
     }
-    this.headlightsGroup.position.set(
-      0,
-      hlCfg.groundY,
-      GAME_CONFIG.player.hullPivotOffsetZ
-    );
-    this.root.add(this.headlightsGroup);
 
     // Anchor turret-tip charge VFX directly onto `p-tren` so they rotate around `p-tren`'s exact .glb origin
     if (this.turretNode) {
@@ -501,6 +609,7 @@ export class PlayerVisual {
           (obj === this.turretNode || this.isDescendantOf(obj, this.turretNode))) ||
         obj === this.rapidMuzzleGlow ||
         this.isDescendantOf(obj, this.dashWedgeGroup) ||
+        this.isDescendantOf(obj, this.headlightsMount) ||
         this.isDescendantOf(obj, this.laserChargeVfx.root) ||
         this.isDescendantOf(obj, this.missileChargeVfx.root)
       ) {
@@ -520,6 +629,7 @@ export class PlayerVisual {
     if (hullBox.isEmpty()) {
       this.levelUpCenterInHullLocal.set(0, 0, 0);
       this.levelUpForwardInHullLocal.set(0, 0, 1);
+      this.hasCalibratedTrackEmitters = false;
       return;
     }
 
@@ -540,8 +650,152 @@ export class PlayerVisual {
       .set(center.x, 0, center.z + 1)
       .applyMatrix4(invHullWorld);
 
+    // Derive 4 dynamic track-dust emitter points hugging outer left/right wheels & rear sprockets from real hull Box3
+    const emitCfg = TRACK_DUST_CONFIG.emitters;
+    const halfW = size.x * 0.5;
+    const halfL = size.z * 0.5;
+    const outerX = halfW * emitCfg.trackOuterWidthRatio;
+    const midZ = center.z + halfL * emitCfg.midFlankZRatio;
+    const rearZ = center.z + halfL * emitCfg.rearTrackZRatio;
+
+    // [0]: side -1 mid-flank, [1]: side -1 rear-track, [2]: side +1 mid-flank, [3]: side +1 rear-track
+    this.trackEmittersInHullLocal[0].set(center.x - outerX, 0, midZ).applyMatrix4(invHullWorld);
+    this.trackEmittersInHullLocal[1].set(center.x - outerX, 0, rearZ).applyMatrix4(invHullWorld);
+    this.trackEmittersInHullLocal[2].set(center.x + outerX, 0, midZ).applyMatrix4(invHullWorld);
+    this.trackEmittersInHullLocal[3].set(center.x + outerX, 0, rearZ).applyMatrix4(invHullWorld);
+
+    // Derive tight wheel-rim contact rails (protruding strictly +0.04..0.08m past outer track face)
+    const rimCfg = TRACK_RIM_DUST_CONFIG;
+    const rimX = halfW + rimCfg.lateralOffset;
+    const railHalfL = halfL * rimCfg.railLengthRatio;
+    const railRearZ = center.z - railHalfL;
+    const railFrontZ = center.z + railHalfL;
+    this.trackRimRailsInHullLocal[0].set(center.x - rimX, 0, railRearZ).applyMatrix4(invHullWorld);
+    this.trackRimRailsInHullLocal[1].set(center.x - rimX, 0, railFrontZ).applyMatrix4(invHullWorld);
+    this.trackRimRailsInHullLocal[2].set(center.x + rimX, 0, railRearZ).applyMatrix4(invHullWorld);
+    this.trackRimRailsInHullLocal[3].set(center.x + rimX, 0, railFrontZ).applyMatrix4(invHullWorld);
+
+    // Align chassis-mounted HeadlightsMount strictly to real hull world-meter frame (+Z straight ahead)
+    // and seat left/right beams symmetrically on the measured hull front bow (`hullBox.max.z`).
+    invHullWorld.decompose(
+      this.headlightsMount.position,
+      this.headlightsMount.quaternion,
+      this.headlightsMount.scale
+    );
+    const hlCfg = HEADLIGHT_CONFIG;
+    const lampZ = hullBox.max.z + hlCfg.forwardInset;
+    this.headlightBeams[0].position.set(center.x - hlCfg.sideOffset, 0, lampZ);
+    this.headlightBeams[1].position.set(center.x + hlCfg.sideOffset, 0, lampZ);
+
+    this.hasCalibratedTrackEmitters = true;
+
     this.levelUpPillarVfx.setFootprint(frameWidth, frameDepth);
     this.syncLevelUpVfxTransform(0, 0);
+  }
+
+  /**
+   * Writes the 4 world-space XZ track dust emitter coordinates (`[leftMid, leftRear, rightMid, rightRear]`)
+   * computed dynamically from the Player hull's measured `Box3` into a caller-owned `Float32Array(12)`
+   * with zero per-frame allocations.
+   */
+  public writeTrackEmitterWorldPositions(
+    outPositions: Float32Array,
+    bodyAngle: number
+  ): void {
+    const hullRef = this.levelUpHullRef;
+    if (hullRef && this.hasCalibratedTrackEmitters) {
+      hullRef.updateWorldMatrix(true, false);
+      for (let i = 0; i < 4; i++) {
+        this.tmpTrackEmitterWorld
+          .copy(this.trackEmittersInHullLocal[i])
+          .applyMatrix4(hullRef.matrixWorld);
+        const i3 = i * 3;
+        outPositions[i3] = this.tmpTrackEmitterWorld.x;
+        outPositions[i3 + 1] = 0;
+        outPositions[i3 + 2] = this.tmpTrackEmitterWorld.z;
+      }
+      return;
+    }
+
+    // Fallback analytical placement if model Box3 was unavailable
+    const emitCfg = TRACK_DUST_CONFIG.emitters;
+    const fwdX = Math.sin(bodyAngle);
+    const fwdZ = Math.cos(bodyAngle);
+    const sideX = Math.cos(bodyAngle);
+    const sideZ = -Math.sin(bodyAngle);
+    const baseX = this.root.position.x;
+    const baseZ = this.root.position.z + GAME_CONFIG.player.hullPivotOffsetZ;
+    const outerX = emitCfg.fallbackHalfWidth * emitCfg.trackOuterWidthRatio;
+    const midOff = emitCfg.fallbackHalfLength * emitCfg.midFlankZRatio;
+    const rearOff = emitCfg.fallbackHalfLength * emitCfg.rearTrackZRatio;
+
+    // [0] side -1 mid, [1] side -1 rear, [2] side +1 mid, [3] side +1 rear
+    outPositions[0] = baseX - sideX * outerX + fwdX * midOff;
+    outPositions[1] = 0;
+    outPositions[2] = baseZ - sideZ * outerX + fwdZ * midOff;
+
+    outPositions[3] = baseX - sideX * outerX + fwdX * rearOff;
+    outPositions[4] = 0;
+    outPositions[5] = baseZ - sideZ * outerX + fwdZ * rearOff;
+
+    outPositions[6] = baseX + sideX * outerX + fwdX * midOff;
+    outPositions[7] = 0;
+    outPositions[8] = baseZ + sideZ * outerX + fwdZ * midOff;
+
+    outPositions[9] = baseX + sideX * outerX + fwdX * rearOff;
+    outPositions[10] = 0;
+    outPositions[11] = baseZ + sideZ * outerX + fwdZ * rearOff;
+  }
+
+  /**
+   * Writes the 4 tight track-rim rail world endpoints (`[side-1 rear, side-1 front, side+1 rear, side+1 front]`)
+   * computed dynamically from the hull `Box3` into a caller-owned `Float32Array(12)` with zero allocations.
+   */
+  public writeTrackRimRailWorldPositions(
+    outRails: Float32Array,
+    bodyAngle: number
+  ): void {
+    const hullRef = this.levelUpHullRef;
+    if (hullRef && this.hasCalibratedTrackEmitters) {
+      hullRef.updateWorldMatrix(true, false);
+      for (let i = 0; i < 4; i++) {
+        this.tmpTrackEmitterWorld
+          .copy(this.trackRimRailsInHullLocal[i])
+          .applyMatrix4(hullRef.matrixWorld);
+        const i3 = i * 3;
+        outRails[i3] = this.tmpTrackEmitterWorld.x;
+        outRails[i3 + 1] = 0;
+        outRails[i3 + 2] = this.tmpTrackEmitterWorld.z;
+      }
+      return;
+    }
+
+    const emitCfg = TRACK_DUST_CONFIG.emitters;
+    const rimCfg = TRACK_RIM_DUST_CONFIG;
+    const fwdX = Math.sin(bodyAngle);
+    const fwdZ = Math.cos(bodyAngle);
+    const sideX = Math.cos(bodyAngle);
+    const sideZ = -Math.sin(bodyAngle);
+    const baseX = this.root.position.x;
+    const baseZ = this.root.position.z + GAME_CONFIG.player.hullPivotOffsetZ;
+    const rimX = emitCfg.fallbackHalfWidth + rimCfg.lateralOffset;
+    const railHalfL = emitCfg.fallbackHalfLength * rimCfg.railLengthRatio;
+
+    outRails[0] = baseX - sideX * rimX - fwdX * railHalfL;
+    outRails[1] = 0;
+    outRails[2] = baseZ - sideZ * rimX - fwdZ * railHalfL;
+
+    outRails[3] = baseX - sideX * rimX + fwdX * railHalfL;
+    outRails[4] = 0;
+    outRails[5] = baseZ - sideZ * rimX + fwdZ * railHalfL;
+
+    outRails[6] = baseX + sideX * rimX - fwdX * railHalfL;
+    outRails[7] = 0;
+    outRails[8] = baseZ + sideZ * rimX - fwdZ * railHalfL;
+
+    outRails[9] = baseX + sideX * rimX + fwdX * railHalfL;
+    outRails[10] = 0;
+    outRails[11] = baseZ + sideZ * rimX + fwdZ * railHalfL;
   }
 
   /** Tracks the exact measured hull Box3 center & yaw on the ground plane every frame */
@@ -646,6 +900,7 @@ export class PlayerVisual {
       if (
         obj === this.rapidMuzzleGlow ||
         this.isDescendantOf(obj, this.dashWedgeGroup) ||
+        this.isDescendantOf(obj, this.headlightsMount) ||
         this.isDescendantOf(obj, this.laserChargeVfx.root) ||
         this.isDescendantOf(obj, this.missileChargeVfx.root)
       ) {
@@ -756,10 +1011,11 @@ export class PlayerVisual {
     this.levelUpPillarVfx.trigger();
   }
 
-  /** Adjusts fake headlight cone opacity to suit the active map's lighting contrast */
+  /** Adjusts GLSL headlight beam opacity to suit the active map's lighting contrast */
   public setHeadlightMapTheme(mapId: MapId): void {
-    const mapOpacities = GAME_CONFIG.visualPolish.headlights.opacityByMap;
-    this.headlightMat.opacity = mapOpacities[mapId] ?? 0.22;
+    const mapOpacities = HEADLIGHT_CONFIG.opacityByMap;
+    this.headlightMat.uniforms.uOpacity.value =
+      mapOpacities[mapId] ?? HEADLIGHT_CONFIG.opacity;
   }
 
   public syncFromLogic(logic: PlayerLogic, dt: number): void {
@@ -790,9 +1046,8 @@ export class PlayerVisual {
     // Turret aim slot always follows exact turretAngle for barrel-tip VFX
     this.turretAimSlot.rotation.y = this.turretBaseYaw + logic.turretAngle;
 
-    // Fake Headlight Cones track tank hull forward heading (`bodyAngle`) strictly at y = 0.12
-    this.headlightsGroup.visible = logic.isAlive;
-    this.headlightsGroup.rotation.y = logic.bodyAngle;
+    // Chassis-mounted Headlight Beams automatically track `p-duoi` straight ahead (+Z)
+    this.headlightsMount.visible = logic.isAlive;
 
     // 2. Grounded Y-axis rotational vibration during Firepower 3 (atk-03) 1s charge-up
     //    (keeps tank planted strictly at y = 0), or subtle engine/terrain rumble when driving.
@@ -986,7 +1241,7 @@ export class PlayerVisual {
       g.dispose();
     }
     this.dashWedgeBoltMat.dispose();
-    this.headlightTexture.dispose();
+    this.headlightsMount.parent?.remove(this.headlightsMount);
     this.headlightGeo.dispose();
     this.headlightMat.dispose();
     this.disposeObject3D(this.root);

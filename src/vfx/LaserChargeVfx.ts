@@ -94,6 +94,7 @@ export class LaserChargeVfx {
     });
     this.disposableMats.push(this.coreOrbMat);
     this.coreOrb = new THREE.Mesh(orbGeo, this.coreOrbMat);
+    this.coreOrb.renderOrder = 7;
     this.root.add(this.coreOrb);
 
     // Contracting outer magenta-orange ring
@@ -108,6 +109,7 @@ export class LaserChargeVfx {
     });
     this.disposableMats.push(this.outerRingMat);
     this.outerRing = new THREE.Mesh(ringGeo, this.outerRingMat);
+    this.outerRing.renderOrder = 7;
     this.root.add(this.outerRing);
 
     // Secondary fast-spinning golden ring
@@ -122,6 +124,7 @@ export class LaserChargeVfx {
     });
     this.disposableMats.push(this.innerRingMat);
     this.innerRing = new THREE.Mesh(innerRingGeo, this.innerRingMat);
+    this.innerRing.renderOrder = 7;
     this.root.add(this.innerRing);
 
     // Soft magenta-yellow bloom halo
@@ -143,6 +146,7 @@ export class LaserChargeVfx {
     this.disposableMats.push(this.auraMat);
     this.auraPlane = new THREE.Mesh(auraGeo, this.auraMat);
     this.auraPlane.rotation.x = -Math.PI / 4;
+    this.auraPlane.renderOrder = 6;
     this.root.add(this.auraPlane);
 
     // Stylized anime electric arcs snapping around the laser muzzle charge point
@@ -152,7 +156,7 @@ export class LaserChargeVfx {
       coreColor: 0xffffff,
       opacity: 0.95,
       blending: THREE.AdditiveBlending,
-      renderOrder: 6,
+      renderOrder: 7,
     });
     this.root.add(this.arcCluster.root);
 
@@ -194,6 +198,7 @@ export class LaserChargeVfx {
     this.disposableMats.push(this.particleMat);
 
     this.particles = new THREE.Points(this.particleGeo, this.particleMat);
+    this.particles.renderOrder = 7;
     this.root.add(this.particles);
 
     this.root.visible = false;

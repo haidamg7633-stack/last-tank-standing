@@ -135,6 +135,8 @@ const EMBER_FRAGMENT_SHADER = /* glsl */ `
  * - Jagged crackling golden-white lightning arcs along the beam & muzzle
  * - Lingering glowing ember sparks drifting outward after beam collapse
  */
+const LASER_VFX_RENDER_ORDER = 7;
+
 export class ExperimentalLaserVisual {
   public readonly root = new THREE.Group();
 
@@ -451,6 +453,19 @@ export class ExperimentalLaserVisual {
     this.emberPositions = emberSetup.positions;
     this.emberVelocities = emberSetup.velocities;
     this.root.add(this.emberPoints);
+
+    // Ensure all transparent laser VFX meshes/lines/points render strictly above
+    // ground-level transparent decals (e.g. Jungle mud pits at renderOrder 1,
+    // dappled light / track marks at 3, mud bubbles at 4, dust plumes at 5).
+    this.root.traverse((obj) => {
+      if (
+        obj instanceof THREE.Mesh ||
+        obj instanceof THREE.Line ||
+        obj instanceof THREE.Points
+      ) {
+        obj.renderOrder = LASER_VFX_RENDER_ORDER;
+      }
+    });
   }
 
   private createBeamShaderMaterial(

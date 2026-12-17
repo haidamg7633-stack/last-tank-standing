@@ -77,7 +77,9 @@ export class LaserBeamVisual {
         }
         const geo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 44, 0.05, 6, false);
         this.helixGeos.push(geo);
-        helixGroup.add(new THREE.Mesh(geo, helixMat));
+        const helixMesh = new THREE.Mesh(geo, helixMat);
+        helixMesh.renderOrder = 8;
+        helixGroup.add(helixMesh);
       }
       this.helixGroup = helixGroup;
       this.helixMat = helixMat;
@@ -123,6 +125,7 @@ export class LaserBeamVisual {
     const haloMesh = new THREE.Mesh(haloGeo, haloMaterial);
     haloMesh.rotation.x = Math.PI / 2;
     haloMesh.position.z = length / 2;
+    haloMesh.renderOrder = 6;
     group.add(haloMesh);
 
     const outerGeo = new THREE.CylinderGeometry(vis.radius, vis.radius, length, 12);
@@ -130,10 +133,12 @@ export class LaserBeamVisual {
       color: vis.color,
       transparent: true,
       opacity: 0.9,
+      depthWrite: false,
     });
     const outerMesh = new THREE.Mesh(outerGeo, outerMaterial);
     outerMesh.rotation.x = Math.PI / 2;
     outerMesh.position.z = length / 2;
+    outerMesh.renderOrder = 7;
     group.add(outerMesh);
 
     const coreGeo = new THREE.CylinderGeometry(
@@ -146,10 +151,12 @@ export class LaserBeamVisual {
       color: vis.emissiveColor,
       transparent: true,
       opacity: 1,
+      depthWrite: false,
     });
     const coreMesh = new THREE.Mesh(coreGeo, coreMaterial);
     coreMesh.rotation.x = Math.PI / 2;
     coreMesh.position.z = length / 2;
+    coreMesh.renderOrder = 8;
     group.add(coreMesh);
 
     return {

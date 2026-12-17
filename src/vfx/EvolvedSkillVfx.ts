@@ -76,6 +76,7 @@ export class LaserHitSparksVfx {
       const spd = 6.5 + Math.random() * 5.0;
       const mesh = new THREE.Mesh(sharedStreakGeo, this.mat);
       mesh.rotation.y = angle;
+      mesh.renderOrder = 7;
       this.root.add(mesh);
       this.sparks.push({
         mesh,

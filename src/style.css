@@ -11600,6 +11600,13 @@ canvas {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
+.stg-toggle-btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+  filter: none;
+  transform: none;
+}
+
 /* Controls Tab Keybinds Grid */
 .stg-keybinds-grid {
   display: grid;

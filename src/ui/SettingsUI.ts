@@ -70,6 +70,7 @@ export class SettingsUI {
   private readonly unsubSettings: () => void;
   private readonly onKeyDownBound: (event: KeyboardEvent) => void;
   private readonly onCaptureKeyDownBound: (event: KeyboardEvent) => void;
+  private readonly onFullscreenChangeBound: () => void;
   private listenersAttached = false;
 
   constructor(
@@ -81,6 +82,11 @@ export class SettingsUI {
     this.callbacks = callbacks;
     this.onKeyDownBound = this.handleKeyDown.bind(this);
     this.onCaptureKeyDownBound = this.handleKeyCapture.bind(this);
+    this.onFullscreenChangeBound = () => {
+      if (this.openState && this.activeTab === 'graphics') {
+        this.syncFullscreenToggleDom();
+      }
+    };
 
     const ledStripHtml = Array.from({ length: 12 }, (_, idx) => {
       const lit = idx % 2 === 0 ? 'is-lit' : 'is-dim';
@@ -270,6 +276,12 @@ export class SettingsUI {
         this.syncRightPanelsValues(settings);
       }
     });
+
+    document.addEventListener('fullscreenchange', this.onFullscreenChangeBound);
+    document.addEventListener(
+      'webkitfullscreenchange',
+      this.onFullscreenChangeBound
+    );
   }
 
   private query<T extends HTMLElement>(selector: string): T {
@@ -534,6 +546,11 @@ export class SettingsUI {
           </div>
           <div class="stg-toggles-list">
             ${this.buildToggleRowMarkup(
+              'fullscreen',
+              'Toàn màn hình',
+              this.isFullscreenActive()
+            )}
+            ${this.buildToggleRowMarkup(
               'screen-shake',
               'Rung màn hình khi nổ &amp; trúng đòn',
               settings.graphics.screenShake
@@ -549,6 +566,10 @@ export class SettingsUI {
     `;
 
     this.bindSegmentedSliders(sliders);
+    this.syncFullscreenToggleDom();
+    this.bindToggleButton('fullscreen', () => {
+      this.toggleFullscreen();
+    });
     this.bindToggleButton('screen-shake', () => {
       const cur = this.settingsManager.getSettings().graphics.screenShake;
       this.settingsManager.setScreenShake(!cur, false);
@@ -878,6 +899,7 @@ export class SettingsUI {
         Math.round(settings.graphics.effectsIntensity * 100)
       );
       updateSliderDom('hud-bright', Math.round(settings.graphics.hudBrightness * 100));
+      this.syncFullscreenToggleDom();
       updateToggleDom('screen-shake', settings.graphics.screenShake);
       updateToggleDom('show-fps', settings.graphics.showFps);
     } else if (this.activeTab === 'accessibility') {
@@ -994,11 +1016,91 @@ export class SettingsUI {
     window.removeEventListener('keydown', this.onKeyDownBound, true);
   }
 
+  private isFullscreenSupported(): boolean {
+    if (typeof document === 'undefined') {
+      return false;
+    }
+    const doc = document as Document & { webkitFullscreenEnabled?: boolean };
+    const el = document.documentElement as HTMLElement & {
+      webkitRequestFullscreen?: () => Promise<void> | void;
+    };
+    const enabled = doc.fullscreenEnabled ?? doc.webkitFullscreenEnabled ?? true;
+    return Boolean(
+      enabled &&
+        (typeof el.requestFullscreen === 'function' ||
+          typeof el.webkitRequestFullscreen === 'function')
+    );
+  }
+
+  private isFullscreenActive(): boolean {
+    if (typeof document === 'undefined') {
+      return false;
+    }
+    const doc = document as Document & { webkitFullscreenElement?: Element | null };
+    return Boolean(doc.fullscreenElement || doc.webkitFullscreenElement);
+  }
+
+  private toggleFullscreen(): void {
+    if (!this.isFullscreenSupported()) {
+      this.syncFullscreenToggleDom();
+      return;
+    }
+    const doc = document as Document & {
+      webkitExitFullscreen?: () => Promise<void> | void;
+    };
+    const el = document.documentElement as HTMLElement & {
+      webkitRequestFullscreen?: () => Promise<void> | void;
+    };
+
+    try {
+      if (this.isFullscreenActive()) {
+        const res =
+          typeof doc.exitFullscreen === 'function'
+            ? doc.exitFullscreen()
+            : doc.webkitExitFullscreen?.();
+        void Promise.resolve(res).catch(() => {
+          this.syncFullscreenToggleDom();
+        });
+      } else {
+        const res =
+          typeof el.requestFullscreen === 'function'
+            ? el.requestFullscreen()
+            : el.webkitRequestFullscreen?.();
+        void Promise.resolve(res).catch(() => {
+          this.syncFullscreenToggleDom();
+        });
+      }
+    } catch {
+      this.syncFullscreenToggleDom();
+    }
+  }
+
+  private syncFullscreenToggleDom(): void {
+    const btn = this.rightColEl.querySelector<HTMLButtonElement>(
+      '[data-stg-toggle="fullscreen"]'
+    );
+    if (!btn) {
+      return;
+    }
+    const supported = this.isFullscreenSupported();
+    const active = supported && this.isFullscreenActive();
+    btn.disabled = !supported;
+    btn.classList.toggle('is-on', active);
+    btn.classList.toggle('is-off', !active);
+    btn.setAttribute('aria-pressed', String(active));
+    btn.textContent = !supported ? 'KHÔNG HỖ TRỢ' : active ? 'BẬT' : 'TẮT';
+  }
+
   public dispose(): void {
     if (this.resetOnboardingFeedbackTimerId !== null) {
       window.clearTimeout(this.resetOnboardingFeedbackTimerId);
       this.resetOnboardingFeedbackTimerId = null;
     }
+    document.removeEventListener('fullscreenchange', this.onFullscreenChangeBound);
+    document.removeEventListener(
+      'webkitfullscreenchange',
+      this.onFullscreenChangeBound
+    );
     this.forceClose();
     this.unsubSettings();
     this.root.remove();

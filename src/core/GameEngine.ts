@@ -334,6 +334,7 @@ export class GameEngine {
   private isDisposed = false;
   private readonly unsubPause: () => void;
   private readonly onResizeBound: () => void;
+  private readonly onFullscreenChangeBound: () => void;
   private readonly onUiPointerOverBound: (e: PointerEvent) => void;
   private readonly onUiClickBound: (e: MouseEvent) => void;
   private lastHoveredUiEl: Element | null = null;
@@ -557,7 +558,17 @@ export class GameEngine {
     });
 
     this.onResizeBound = this.handleResize.bind(this);
+    this.onFullscreenChangeBound = () => {
+      this.handleResize();
+      window.requestAnimationFrame(() => {
+        if (!this.isDisposed) {
+          this.handleResize();
+        }
+      });
+    };
     window.addEventListener('resize', this.onResizeBound);
+    document.addEventListener('fullscreenchange', this.onFullscreenChangeBound);
+    document.addEventListener('webkitfullscreenchange', this.onFullscreenChangeBound);
 
     // Delegated tactical UI hover & click SFX across Menu, Garage, MapSelect, Pause, MatchEnd
     const hoverSelector =
@@ -5015,6 +5026,8 @@ export class GameEngine {
     }
     this.unsubPause();
     window.removeEventListener('resize', this.onResizeBound);
+    document.removeEventListener('fullscreenchange', this.onFullscreenChangeBound);
+    document.removeEventListener('webkitfullscreenchange', this.onFullscreenChangeBound);
     this.container.removeEventListener('pointerover', this.onUiPointerOverBound, true);
     this.container.removeEventListener('click', this.onUiClickBound, true);
     this.bgm.dispose();

@@ -8,14 +8,16 @@ export interface OnboardingState {
 }
 
 /**
- * Persists Progressive Onboarding & Story progression flags under a single
- * localStorage key (`lts_onboarding_state`). Pure TypeScript — zero DOM/Three.js.
+ * Tracks Progressive Onboarding & Story progression flags in memory for the
+ * current game launch/boot session (resets cleanly on every page load or
+ * tab reopen when the boot asset loader runs). Pure TypeScript — zero DOM/Three.js.
  */
 export class OnboardingManager {
   private state: OnboardingState;
 
   constructor() {
-    this.state = this.loadFromStorage();
+    this.state = OnboardingManager.createDefaultState();
+    this.clearLegacyStorage();
   }
 
   public getState(): OnboardingState {
@@ -27,11 +29,7 @@ export class OnboardingManager {
   }
 
   public markGarageIntroDone(): void {
-    if (this.state.garageIntroDone) {
-      return;
-    }
     this.state.garageIntroDone = true;
-    this.saveToStorage();
   }
 
   public isMapSelectDone(): boolean {
@@ -39,11 +37,7 @@ export class OnboardingManager {
   }
 
   public markMapSelectDone(): void {
-    if (this.state.mapSelectDone) {
-      return;
-    }
     this.state.mapSelectDone = true;
-    this.saveToStorage();
   }
 
   public isCombatTutorialDone(): boolean {
@@ -51,11 +45,7 @@ export class OnboardingManager {
   }
 
   public markCombatTutorialDone(): void {
-    if (this.state.combatTutorialDone) {
-      return;
-    }
     this.state.combatTutorialDone = true;
-    this.saveToStorage();
   }
 
   public isEndingSeen(): boolean {
@@ -63,17 +53,12 @@ export class OnboardingManager {
   }
 
   public markEndingSeen(): void {
-    if (this.state.endingSeen) {
-      return;
-    }
     this.state.endingSeen = true;
-    this.saveToStorage();
   }
 
-  /** Resets all onboarding/story flags back to `false` for fresh testing or live demo */
+  /** Resets all onboarding/story flags back to `false` within the current session */
   public resetAll(): void {
     this.state = OnboardingManager.createDefaultState();
-    this.saveToStorage();
   }
 
   private static createDefaultState(): OnboardingState {
@@ -85,35 +70,12 @@ export class OnboardingManager {
     };
   }
 
-  private loadFromStorage(): OnboardingState {
-    const fallback = OnboardingManager.createDefaultState();
+  /** Removes any legacy persisted onboarding flag left from older builds */
+  private clearLegacyStorage(): void {
     try {
-      const raw = window.localStorage.getItem(
-        GAME_CONFIG.dialogue.onboardingStorageKey
-      );
-      if (!raw) {
-        return fallback;
-      }
-      const parsed = JSON.parse(raw) as Partial<OnboardingState>;
-      return {
-        garageIntroDone: parsed.garageIntroDone === true,
-        mapSelectDone: parsed.mapSelectDone === true,
-        combatTutorialDone: parsed.combatTutorialDone === true,
-        endingSeen: parsed.endingSeen === true,
-      };
+      window.localStorage.removeItem(GAME_CONFIG.dialogue.onboardingStorageKey);
     } catch {
-      return fallback;
-    }
-  }
-
-  private saveToStorage(): void {
-    try {
-      window.localStorage.setItem(
-        GAME_CONFIG.dialogue.onboardingStorageKey,
-        JSON.stringify(this.state)
-      );
-    } catch {
-      // Ignore storage quota or private-browsing errors cleanly
+      // Ignore storage access errors in restricted/private environments cleanly
     }
   }
 }
